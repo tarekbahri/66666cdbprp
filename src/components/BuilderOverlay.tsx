@@ -882,11 +882,11 @@ export const BuilderOverlay: React.FC<BuilderOverlayProps> = ({
       filterCatalogItems({
         activeCategory,
         activeSubGroup,
-        searchQuery: '',
+        searchQuery: libraryExpanded ? searchQuery : '',
         quickFilter,
         recentTypes: recentGearTypes,
       }),
-    [activeCategory, activeSubGroup, quickFilter, recentGearTypes]
+    [activeCategory, activeSubGroup, quickFilter, recentGearTypes, libraryExpanded, searchQuery]
   );
 
   const standaloneSearchItems = React.useMemo(
@@ -916,6 +916,7 @@ export const BuilderOverlay: React.FC<BuilderOverlayProps> = ({
 
   const showLeftRail =
     catalogOpen &&
+    !libraryExpanded &&
     !eraserMode &&
     !selectMode &&
     (showTrussSub || showStageSub || showLedSub || showCrowdSub);
@@ -970,6 +971,7 @@ export const BuilderOverlay: React.FC<BuilderOverlayProps> = ({
         <button
           type="button"
           data-testid="builder-tools-toggle"
+          data-block-count={blockCount}
           onClick={() => {
             setToolsOpen((v) => {
               const next = !v;
@@ -2557,8 +2559,8 @@ export const BuilderOverlay: React.FC<BuilderOverlayProps> = ({
             <div className="flex flex-col items-start gap-1.5 w-full max-w-[min(calc(100vw-16px),1040px)]">
               {/* Expanded Categorized Gear Grid Drawer */}
               {libraryExpanded && (
-                <div className="pointer-events-auto w-full max-h-[40dvh] sm:max-h-[42dvh] bg-white/95 border border-slate-200 rounded-xl p-2.5 shadow-[0_18px_44px_rgba(15,23,42,0.22)] flex flex-col gap-2 text-slate-900">
-              <div className="flex items-center justify-between gap-2 px-0.5">
+                <div className="pointer-events-auto w-full max-h-[42dvh] sm:max-h-[44dvh] bg-white/95 border border-slate-200 rounded-xl p-2.5 shadow-[0_18px_44px_rgba(15,23,42,0.22)] flex flex-col gap-2 text-slate-900">
+              <div className="flex flex-wrap items-center justify-between gap-2 px-0.5">
                 <div className="flex items-center gap-2 min-w-0">
                   <span className="text-xs font-display font-bold text-slate-900 truncate">
                     {quickFilter === 'essentials'
@@ -2573,14 +2575,37 @@ export const BuilderOverlay: React.FC<BuilderOverlayProps> = ({
                     {visibleItems.length} {visibleItems.length === 1 ? 'piece' : 'pieces'}
                   </span>
                 </div>
-                <button
-                  type="button"
-                  onClick={() => setLibraryExpanded(false)}
-                  className="px-2.5 py-1 rounded-lg bg-slate-100 hover:bg-slate-200 border border-slate-200 text-[11px] font-semibold text-slate-800 flex items-center gap-1 cursor-pointer min-h-[30px] whitespace-nowrap"
-                >
-                  <ChevronDown className="w-3.5 h-3.5" />
-                  <span>{t.close}</span>
-                </button>
+                <div className="flex items-center gap-1.5 ml-auto">
+                  <div className="flex items-center gap-1.5 bg-slate-100 border border-slate-200 focus-within:border-sky-500 focus-within:bg-white rounded-lg px-2 h-[30px] w-40 sm:w-52 transition-colors">
+                    <Search className="w-3.5 h-3.5 text-sky-600 shrink-0" />
+                    <input
+                      type="text"
+                      value={searchQuery}
+                      onChange={(e) => setSearchQuery(e.target.value)}
+                      placeholder="Filter gear..."
+                      aria-label="Filter equipment grid"
+                      className="w-full bg-transparent text-[11.5px] text-slate-900 placeholder:text-slate-400 outline-none"
+                    />
+                    {searchQuery && (
+                      <button
+                        type="button"
+                        onClick={() => setSearchQuery('')}
+                        aria-label="Clear grid filter"
+                        className="text-slate-400 hover:text-slate-700 cursor-pointer"
+                      >
+                        <X className="w-3 h-3" />
+                      </button>
+                    )}
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => setLibraryExpanded(false)}
+                    className="px-2.5 py-1 rounded-lg bg-slate-100 hover:bg-slate-200 border border-slate-200 text-[11px] font-semibold text-slate-800 flex items-center gap-1 cursor-pointer min-h-[30px] whitespace-nowrap"
+                  >
+                    <ChevronDown className="w-3.5 h-3.5" />
+                    <span>{t.close}</span>
+                  </button>
+                </div>
               </div>
 
               {visibleItems.length === 0 ? (
@@ -2700,71 +2725,73 @@ export const BuilderOverlay: React.FC<BuilderOverlayProps> = ({
             </div>
           )}
 
-          {/* Primary Category Tabs + Essentials / Recent / Browse Grid */}
-          <div
-            aria-label="Builder Catalog Bar"
-            className="pointer-events-auto flex flex-nowrap items-center gap-0.5 p-0.5 rounded-lg bg-white/95 border border-slate-200 shadow-sm overflow-x-auto whitespace-nowrap no-scrollbar max-w-full"
-          >
-            {CATEGORIES.map((cat) => (
+          {/* Primary Category Tabs + Essentials / Recent + Pinned Browse Grid */}
+          <div className="pointer-events-auto flex items-center gap-1 max-w-full">
+            <div
+              aria-label="Builder Catalog Bar"
+              className="flex flex-nowrap items-center gap-0.5 p-0.5 rounded-lg bg-white/95 border border-slate-200 shadow-sm overflow-x-auto whitespace-nowrap no-scrollbar flex-1 min-w-0"
+            >
+              {CATEGORIES.map((cat) => (
+                <button
+                  key={cat}
+                  type="button"
+                  onClick={() => {
+                    setActiveCategory(cat);
+                    setActiveSubGroup('All');
+                    setQuickFilter('all');
+                  }}
+                  className={`px-2 py-1 rounded-md text-[10px] font-semibold whitespace-nowrap shrink-0 cursor-pointer transition-colors flex items-center gap-1 ${
+                    activeCategory === cat && quickFilter === 'all'
+                      ? 'bg-sky-600 text-white'
+                      : 'text-slate-700 hover:text-slate-950 hover:bg-slate-100'
+                  }`}
+                >
+                  <span>{categoryLabels[cat]}</span>
+                  <span className="font-mono-tabular text-[9px] opacity-80">
+                    ({categoryCounts[cat]})
+                  </span>
+                </button>
+              ))}
+
+              <div className="w-px h-4 bg-slate-200 mx-0.5 shrink-0" />
+
               <button
-                key={cat}
                 type="button"
-                onClick={() => {
-                  setActiveCategory(cat);
-                  setActiveSubGroup('All');
-                  setQuickFilter('all');
-                }}
-                className={`px-2 py-1 rounded-md text-[10px] font-semibold whitespace-nowrap shrink-0 cursor-pointer transition-colors flex items-center gap-1 ${
-                  activeCategory === cat && quickFilter === 'all'
-                    ? 'bg-sky-600 text-white'
+                onClick={() => setQuickFilter((q) => (q === 'essentials' ? 'all' : 'essentials'))}
+                aria-pressed={quickFilter === 'essentials'}
+                className={`px-2 py-1 rounded-md text-[10px] font-semibold whitespace-nowrap shrink-0 cursor-pointer transition-colors ${
+                  quickFilter === 'essentials'
+                    ? 'bg-amber-500 text-white'
                     : 'text-slate-700 hover:text-slate-950 hover:bg-slate-100'
                 }`}
               >
-                <span>{categoryLabels[cat]}</span>
-                <span className="font-mono-tabular text-[9px] opacity-80">
-                  ({categoryCounts[cat]})
-                </span>
+                Essentials
               </button>
-            ))}
 
-            <div className="w-px h-4 bg-slate-200 mx-0.5 shrink-0" />
-
-            <button
-              type="button"
-              onClick={() => setQuickFilter((q) => (q === 'essentials' ? 'all' : 'essentials'))}
-              aria-pressed={quickFilter === 'essentials'}
-              className={`px-2 py-1 rounded-md text-[10px] font-semibold whitespace-nowrap shrink-0 cursor-pointer transition-colors ${
-                quickFilter === 'essentials'
-                  ? 'bg-amber-500 text-white'
-                  : 'text-slate-700 hover:text-slate-950 hover:bg-slate-100'
-              }`}
-            >
-              Essentials
-            </button>
-
-            <button
-              type="button"
-              disabled={recentGearTypes.length === 0}
-              onClick={() => setQuickFilter((q) => (q === 'recent' ? 'all' : 'recent'))}
-              aria-pressed={quickFilter === 'recent'}
-              className={`px-2 py-1 rounded-md text-[10px] font-semibold whitespace-nowrap shrink-0 cursor-pointer disabled:opacity-40 transition-colors ${
-                quickFilter === 'recent'
-                  ? 'bg-violet-600 text-white'
-                  : 'text-slate-700 hover:text-slate-950 hover:bg-slate-100'
-              }`}
-            >
-              Recent ({recentGearTypes.length})
-            </button>
+              <button
+                type="button"
+                disabled={recentGearTypes.length === 0}
+                onClick={() => setQuickFilter((q) => (q === 'recent' ? 'all' : 'recent'))}
+                aria-pressed={quickFilter === 'recent'}
+                className={`px-2 py-1 rounded-md text-[10px] font-semibold whitespace-nowrap shrink-0 cursor-pointer disabled:opacity-40 transition-colors ${
+                  quickFilter === 'recent'
+                    ? 'bg-violet-600 text-white'
+                    : 'text-slate-700 hover:text-slate-950 hover:bg-slate-100'
+                }`}
+              >
+                Recent ({recentGearTypes.length})
+              </button>
+            </div>
 
             <button
               type="button"
               onClick={() => setLibraryExpanded((v) => !v)}
               aria-expanded={libraryExpanded}
               title="Expand / Collapse Visual Equipment Grid"
-              className={`px-2 py-1 rounded-md text-[10px] font-bold whitespace-nowrap shrink-0 cursor-pointer flex items-center gap-1 transition-colors ${
+              className={`h-[28px] px-2.5 rounded-lg border text-[10px] font-bold whitespace-nowrap shrink-0 cursor-pointer flex items-center gap-1 shadow-sm transition-colors ${
                 libraryExpanded
-                  ? 'bg-sky-600 text-white'
-                  : 'text-sky-700 hover:text-sky-900 hover:bg-sky-50'
+                  ? 'bg-sky-600 border-sky-700 text-white'
+                  : 'bg-white/95 border-slate-200 text-sky-700 hover:text-sky-900 hover:bg-sky-50'
               }`}
             >
               <LayoutGrid className="w-3 h-3" />
@@ -2772,10 +2799,11 @@ export const BuilderOverlay: React.FC<BuilderOverlayProps> = ({
             </button>
           </div>
 
-          <div
-            aria-label="Pro Concert Gear Hotbar"
-            className="pointer-events-auto w-full h-[72px] sm:h-[78px] bg-white/95 border border-slate-200 rounded-xl px-1.5 py-1 shadow-[0_14px_34px_rgba(15,23,42,0.18)] overflow-x-auto whitespace-nowrap no-scrollbar flex items-center"
-          >
+          {!libraryExpanded && (
+            <div
+              aria-label="Pro Concert Gear Hotbar"
+              className="pointer-events-auto w-full h-[72px] sm:h-[78px] bg-white/95 border border-slate-200 rounded-xl px-1.5 py-1 shadow-[0_14px_34px_rgba(15,23,42,0.18)] overflow-x-auto whitespace-nowrap no-scrollbar flex items-center"
+            >
             {visibleItems.length === 0 ? (
               <div className="w-full flex items-center justify-center gap-2 text-xs text-slate-600">
                 <span>No matching pieces.</span>
@@ -2849,7 +2877,8 @@ export const BuilderOverlay: React.FC<BuilderOverlayProps> = ({
                 })}
               </div>
             )}
-          </div>
+            </div>
+          )}
             </div>
           )}
 

@@ -35,6 +35,7 @@ import {
   Usb,
   Video,
   Volume2,
+  VolumeX,
   Wifi,
   Wind,
   X,
@@ -100,6 +101,10 @@ interface LiveConsoleDeckProps {
   onToggleAudioPlayPause: () => void;
   onSeekAudio: (seconds: number) => void;
   onChangeSoundOutput: (next: ControllerSoundOutput) => void;
+  crowdSfxEnabled?: boolean;
+  crowdSfxVolume?: number;
+  onToggleCrowdSfx?: () => void;
+  onChangeCrowdSfxVolume?: (vol: number) => void;
   // Auto-DJ Mic Sync & Mobile 3D Preview
   onToggleAutoDj?: () => void;
   mobilePreviewOpen?: boolean;
@@ -392,6 +397,10 @@ export const LiveConsoleDeck: React.FC<LiveConsoleDeckProps> = ({
   onToggleAudioPlayPause,
   onSeekAudio,
   onChangeSoundOutput,
+  crowdSfxEnabled = true,
+  crowdSfxVolume = 0.45,
+  onToggleCrowdSfx,
+  onChangeCrowdSfxVolume,
   onOpenSaveProject,
   onOpenLoadProject,
   onOpenStageSets,
@@ -990,6 +999,40 @@ export const LiveConsoleDeck: React.FC<LiveConsoleDeckProps> = ({
               <span className="hidden sm:inline">Both</span>
             </button>
           </div>
+
+          {onToggleCrowdSfx && onChangeCrowdSfxVolume && (
+            <div className="h-6 sm:h-7 px-1.5 rounded bg-slate-100 border border-slate-200 flex items-center gap-1.5 shrink-0">
+              <button
+                type="button"
+                onClick={onToggleCrowdSfx}
+                aria-pressed={crowdSfxEnabled}
+                aria-label="Crowd SFX Mute Toggle"
+                title={crowdSfxEnabled ? 'Mute Crowd SFX' : 'Unmute Crowd SFX'}
+                className={`h-5 px-1.5 rounded text-[9px] sm:text-[9.5px] font-bold flex items-center gap-1 cursor-pointer whitespace-nowrap ${
+                  crowdSfxEnabled
+                    ? 'bg-emerald-600 text-white'
+                    : 'bg-white border border-slate-300 text-slate-600'
+                }`}
+              >
+                {crowdSfxEnabled ? (
+                  <Volume2 className="w-3 h-3 shrink-0" />
+                ) : (
+                  <VolumeX className="w-3 h-3 shrink-0" />
+                )}
+                <span className="hidden sm:inline">Crowd SFX</span>
+              </button>
+              <input
+                type="range"
+                aria-label="Crowd SFX Volume"
+                min={0}
+                max={1}
+                step={0.05}
+                value={crowdSfxEnabled ? crowdSfxVolume : 0}
+                onChange={(e) => onChangeCrowdSfxVolume(Number(e.target.value))}
+                className="w-12 sm:w-16 h-1.5 accent-emerald-600 bg-slate-200 rounded-lg cursor-pointer"
+              />
+            </div>
+          )}
         </div>
 
         {/* Row 2 on Portrait: TAP TEMPO + AUTO-DJ / MIC SYNC + Sensitivity + POWER ON, Save, Load, Sets, Sync & Fullscreen */}
@@ -1170,26 +1213,15 @@ export const LiveConsoleDeck: React.FC<LiveConsoleDeckProps> = ({
             {isControllerLinked ? (
               <div className="flex items-center gap-1">
                 {onChangeMode && (
-                  <>
-                    <button
-                      type="button"
-                      onClick={() => onChangeMode('builder')}
-                      title="Build Stage on Controller (streams live to iPhone Display)"
-                      aria-label="Switch to Builder Mode"
-                      className="h-6 sm:h-7 px-1.5 sm:px-2 rounded bg-sky-50 hover:bg-sky-100 border border-sky-300 text-[9.5px] sm:text-[10px] font-display font-bold text-sky-900 cursor-pointer whitespace-nowrap"
-                    >
-                      Build
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => onChangeMode('fx_setup')}
-                      title="FX Rig Setup on Controller"
-                      aria-label="Switch to FX Setup"
-                      className="h-6 sm:h-7 px-1.5 sm:px-2 rounded bg-violet-50 hover:bg-violet-100 border border-violet-300 text-[9.5px] sm:text-[10px] font-display font-bold text-violet-900 cursor-pointer whitespace-nowrap"
-                    >
-                      FX
-                    </button>
-                  </>
+                  <button
+                    type="button"
+                    onClick={() => onChangeMode('builder')}
+                    title="Build & RFX on Controller (streams live to Stage Display)"
+                    aria-label="Switch to Builder Mode"
+                    className="h-6 sm:h-7 px-1.5 sm:px-2 rounded bg-sky-50 hover:bg-sky-100 border border-sky-300 text-[9.5px] sm:text-[10px] font-display font-bold text-sky-900 cursor-pointer whitespace-nowrap"
+                  >
+                    Build
+                  </button>
                 )}
                 <span
                   aria-label={`Room Code ${dualRoomCode}`}

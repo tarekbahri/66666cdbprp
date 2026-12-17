@@ -83,6 +83,22 @@ export function isPyroFxTabType(type: BlockType): boolean {
   );
 }
 
+export function isAtmosFxType(type: BlockType): boolean {
+  return (
+    type === 'cryo_jet' ||
+    type === 'co2_cryo_bazooka' ||
+    type === 'aurora_cryo_gantry' ||
+    type === 'bubble_snow_machine' ||
+    type === 'confetti_stadium_blower' ||
+    type === 'low_fog_chiller' ||
+    type === 'haze_machine'
+  );
+}
+
+export function isRfxConfigurableType(type: BlockType): boolean {
+  return isCalibratableType(type) || isPyroFxTabType(type) || isAtmosFxType(type);
+}
+
 export function countFireworkLaunchers(blocks: VoxelBlock[]): number {
   return blocks.filter((b) => isFireworkMortarType(b.type)).length;
 }
@@ -96,7 +112,7 @@ export function getFxSimpleTabForType(type: BlockType): FxSimpleTab {
 
 export function filterBlocksByFxTab(blocks: VoxelBlock[], tab: FxSimpleTab): VoxelBlock[] {
   if (tab === 'pyro') {
-    return blocks.filter((b) => isPyroFxTabType(b.type));
+    return blocks.filter((b) => isPyroFxTabType(b.type) || isAtmosFxType(b.type));
   }
   return blocks.filter((b) => isCalibratableType(b.type) && getFxSimpleTabForType(b.type) === tab);
 }

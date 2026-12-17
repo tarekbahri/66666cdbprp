@@ -6,16 +6,13 @@ import { getOrBuildBatchedTemplate } from './mergedTemplates';
 import {
   SHARED_ALUMINUM_TRUSS_MAT,
   SHARED_ANODIZED_BLACK_MAT,
-  SHARED_BODY_MAT,
   SHARED_BRASS_MAT,
   SHARED_BRUSHED_ALU_MAT,
   SHARED_CANOPY_DARK_MAT,
   SHARED_COPPER_CABLE_MAT,
-  SHARED_DARK_MAT,
   SHARED_DIAMOND_TREAD_MAT,
   SHARED_POWDER_COAT_MAT,
   SHARED_STAGE_DECK_MAT,
-  SHARED_STEEL_MAT,
   SHARED_UNIT_BOX_GEO,
   SHARED_UNIT_WIRE_GEO,
 } from './sharedMaterials';
@@ -94,18 +91,35 @@ function buildMojoBarrier(data: VoxelBlock): VoxelBlockInstance {
   };
 }
 
-export type CrowdPoseMode = 'nod' | 'raise_one' | 'raise_both' | 'phone' | 'clap' | 'jump';
-export type CrowdHeadwear = 'hair_short' | 'hair_vol' | 'hair_long' | 'cap' | 'bucket_hat' | 'beanie';
+export type CrowdGender = 'male' | 'female';
+export type CrowdPoseMode =
+  | 'nod'
+  | 'raise_one'
+  | 'raise_both'
+  | 'phone'
+  | 'clap'
+  | 'jump'
+  | 'lean_rail';
+export type CrowdHeadwear =
+  | 'hair_short'
+  | 'hair_vol'
+  | 'hair_long'
+  | 'cap'
+  | 'bucket_hat'
+  | 'beanie'
+  | 'hoodie_up';
 
 export interface CrowdPersonSeed {
   x: number;
   z: number;
   yaw: number;
+  gender: CrowdGender;
   scaleY: number;
   scaleXZ: number;
   phase: number;
   swaySpeed: number;
   poseMode: CrowdPoseMode;
+  isFrontRow: boolean;
   isRightArm: boolean;
   armPhase: number;
   headwear: CrowdHeadwear;
@@ -120,7 +134,41 @@ export interface CrowdPersonSeed {
   wristbandColor: number;
 }
 
-const STREETWEAR_TOPS = [
+export interface WorldCrowdPersonSeed extends CrowdPersonSeed {
+  wx: number;
+  wy: number;
+  wz: number;
+  worldYaw: number;
+}
+
+export type SecurityGuardPose =
+  | 'arms_crossed'
+  | 'hands_clasped'
+  | 'radio_watch'
+  | 'flashlight_watch';
+
+export interface SecurityGuardSeed {
+  wx: number;
+  wy: number;
+  wz: number;
+  worldYaw: number;
+  scaleY: number;
+  scaleXZ: number;
+  phase: number;
+  poseMode: SecurityGuardPose;
+  hasCap: boolean;
+  skinColor: number;
+  hairColor: number;
+}
+
+export interface ArenaCrowdAndPitLayout {
+  crowdPeople: WorldCrowdPersonSeed[];
+  securityGuards: SecurityGuardSeed[];
+}
+
+export const TARGET_FESTIVAL_CROWD_COUNT = 2240;
+
+const STREETWEAR_TOPS_MALE = [
   0x151921, // Jet black hoodie
   0x252a34, // Charcoal tee
   0x2e3829, // Dark olive utility
@@ -130,7 +178,20 @@ const STREETWEAR_TOPS = [
   0x1c2b28, // Forest pine
   0x4a4e57, // Heather graphite
   0x3b3329, // Espresso sand
-  0xc7cdd6, // Off-white streetwear tee
+  0x9aa3b2, // Cool ash streetwear tee
+];
+
+const STREETWEAR_TOPS_FEMALE = [
+  0x181b24, // Black cropped hoodie
+  0x432036, // Deep magenta plum
+  0x1e2c3e, // Midnight cobalt
+  0x59262e, // Crimson berry top
+  0x243430, // Sage pine
+  0x3d354b, // Smoked violet
+  0xa89f96, // Warm oatmeal festival tee
+  0x2e2a28, // Espresso knit
+  0x162b38, // Deep teal top
+  0x51463a, // Warm taupe jacket
 ];
 
 const STREETWEAR_PANTS = [
@@ -192,7 +253,11 @@ function buildPersonSeed(
   x: number,
   z: number,
   seedBase: number,
-  forcePhoneOrRaise = false
+  opts?: {
+    forcePhoneOrRaise?: boolean;
+    isFrontRow?: boolean;
+    depthNormalized?: number; // 0 = front rail, 1 = far back
+  }
 ): CrowdPersonSeed {
   const r1 = seededRand(seedBase + 1);
   const r2 = seededRand(seedBase + 2);
@@ -203,53 +268,100 @@ function buildPersonSeed(
   const r7 = seededRand(seedBase + 7);
   const r8 = seededRand(seedBase + 8);
   const r9 = seededRand(seedBase + 9);
+  const r10 = seededRand(seedBase + 10);
 
-  // Height randomized cleanly across 1.59m - 1.93m (canonical figure = 1.76m)
-  const heightMeters = 1.59 + r4 * 0.34;
+  const isFrontRow = Boolean(opts?.isFrontRow);
+  const depthNorm = opts?.depthNormalized ?? (isFrontRow ? 0.05 : 0.45);
+  const gender: CrowdGender = r10 > 0.52 ? 'female' : 'male';
+
+  // Realistic human height distribution (female ~1.58-1.78m, male ~1.68-1.93m; canonical = 1.76m)
+  const heightMeters =
+    gender === 'female' ? 1.58 + r4 * 0.2 : 1.68 + r4 * 0.25;
   const scaleY = heightMeters / 1.76;
+  const scaleXZ =
+    gender === 'female' ? 0.84 + r1 * 0.16 : 0.92 + r1 * 0.21;
 
   let poseMode: CrowdPoseMode = 'nod';
-  if (forcePhoneOrRaise) {
+  if (isFrontRow) {
+    if (r5 > 0.72) poseMode = 'jump';
+    else if (r5 > 0.46) poseMode = 'raise_both';
+    else if (r5 > 0.26) poseMode = 'lean_rail';
+    else if (r5 > 0.12) poseMode = 'phone';
+    else poseMode = 'raise_one';
+  } else if (opts?.forcePhoneOrRaise) {
     poseMode = r5 > 0.52 ? 'phone' : r5 > 0.25 ? 'jump' : 'raise_one';
-  } else if (r5 > 0.85) {
-    poseMode = 'phone';
-  } else if (r5 > 0.72) {
-    poseMode = 'jump';
-  } else if (r5 > 0.59) {
-    poseMode = 'raise_both';
-  } else if (r5 > 0.44) {
-    poseMode = 'clap';
-  } else if (r5 > 0.27) {
-    poseMode = 'raise_one';
+  } else if (depthNorm > 0.68) {
+    // Back rows groove comfortably, film phones, clap, and cheer intermittently
+    if (r5 > 0.87) poseMode = 'phone';
+    else if (r5 > 0.76) poseMode = 'raise_one';
+    else if (r5 > 0.62) poseMode = 'clap';
+    else if (r5 > 0.52) poseMode = 'raise_both';
+    else poseMode = 'nod';
+  } else {
+    if (r5 > 0.85) poseMode = 'phone';
+    else if (r5 > 0.69) poseMode = 'jump';
+    else if (r5 > 0.55) poseMode = 'raise_both';
+    else if (r5 > 0.41) poseMode = 'clap';
+    else if (r5 > 0.26) poseMode = 'raise_one';
+    else poseMode = 'nod';
   }
 
   let headwear: CrowdHeadwear = 'hair_short';
-  if (r6 > 0.84) headwear = 'cap';
-  else if (r6 > 0.72) headwear = 'bucket_hat';
-  else if (r6 > 0.61) headwear = 'beanie';
-  else if (r6 > 0.42) headwear = 'hair_long';
-  else if (r6 > 0.22) headwear = 'hair_vol';
+  if (gender === 'female') {
+    if (r6 > 0.88) headwear = 'hoodie_up';
+    else if (r6 > 0.77) headwear = 'cap';
+    else if (r6 > 0.67) headwear = 'bucket_hat';
+    else if (r6 > 0.58) headwear = 'beanie';
+    else if (r6 > 0.25) headwear = 'hair_long';
+    else headwear = 'hair_vol';
+  } else {
+    if (r6 > 0.86) headwear = 'hoodie_up';
+    else if (r6 > 0.71) headwear = 'cap';
+    else if (r6 > 0.60) headwear = 'bucket_hat';
+    else if (r6 > 0.49) headwear = 'beanie';
+    else if (r6 > 0.34) headwear = 'hair_vol';
+    else if (r6 > 0.24) headwear = 'hair_long';
+    else headwear = 'hair_short';
+  }
+
+  const topsPalette =
+    gender === 'female' ? STREETWEAR_TOPS_FEMALE : STREETWEAR_TOPS_MALE;
+  const topColor = topsPalette[Math.floor(r5 * topsPalette.length) % topsPalette.length];
 
   return {
     x,
     z,
-    yaw: (r3 - 0.5) * 0.48,
+    yaw: isFrontRow ? (r3 - 0.5) * 0.24 : (r3 - 0.5) * 0.48,
+    gender,
     scaleY,
-    scaleXZ: 0.87 + r1 * 0.23,
+    scaleXZ,
     phase: r2 * Math.PI * 2,
     swaySpeed: 1.45 + r3 * 0.95,
     poseMode,
+    isFrontRow,
     isRightArm: r7 > 0.45,
     armPhase: r3 * Math.PI * 2,
     headwear,
-    hasGlasses: r8 > 0.72,
-    hasBackpack: r9 > 0.81,
-    hasWristband: poseMode !== 'nod' && r8 > 0.35,
-    topColor: STREETWEAR_TOPS[Math.floor(r5 * STREETWEAR_TOPS.length) % STREETWEAR_TOPS.length],
-    pantsColor: STREETWEAR_PANTS[Math.floor(r6 * STREETWEAR_PANTS.length) % STREETWEAR_PANTS.length],
+    hasGlasses: r8 > 0.74,
+    hasBackpack: !isFrontRow && r9 > 0.82,
+    hasWristband:
+      poseMode === 'raise_both' ||
+      poseMode === 'jump' ||
+      poseMode === 'raise_one' ||
+      poseMode === 'phone' ||
+      poseMode === 'lean_rail'
+        ? r8 > 0.32
+        : false,
+    topColor,
+    pantsColor:
+      STREETWEAR_PANTS[Math.floor(r6 * STREETWEAR_PANTS.length) % STREETWEAR_PANTS.length],
     skinColor: SKIN_TONES[Math.floor(r7 * SKIN_TONES.length) % SKIN_TONES.length],
     hairColor:
-      HAIR_AND_CAP_COLORS[Math.floor(r2 * HAIR_AND_CAP_COLORS.length) % HAIR_AND_CAP_COLORS.length],
+      headwear === 'hoodie_up'
+        ? topColor
+        : HAIR_AND_CAP_COLORS[
+            Math.floor(r2 * HAIR_AND_CAP_COLORS.length) % HAIR_AND_CAP_COLORS.length
+          ],
     shoeColor: SHOE_COLORS[Math.floor(r1 * SHOE_COLORS.length) % SHOE_COLORS.length],
     wristbandColor:
       WRISTBAND_COLORS[Math.floor(r8 * WRISTBAND_COLORS.length) % WRISTBAND_COLORS.length],
@@ -272,14 +384,16 @@ export function generateCrowdSeeds(
       [0.54, 0.32],
       [-0.08, -0.62],
       [0.12, 0.62],
+      [-0.54, -0.02],
+      [0.52, -0.04],
     ];
     for (let i = 0; i < offsets.length; i++) {
       const r1 = seededRand(baseSeed + i * 19 + 11);
       const r2 = seededRand(baseSeed + i * 19 + 12);
       seeds.push(
         buildPersonSeed(
-          offsets[i][0] + (r1 - 0.5) * 0.16,
-          offsets[i][1] + (r2 - 0.5) * 0.16,
+          offsets[i][0] + (r1 - 0.5) * 0.14,
+          offsets[i][1] + (r2 - 0.5) * 0.14,
           baseSeed + i * 19
         )
       );
@@ -288,20 +402,21 @@ export function generateCrowdSeeds(
   }
 
   if (variant === 'crowd_row') {
-    const cols = 7;
-    const width = 3.35;
+    const cols = 8;
+    const width = 3.38;
     for (let row = 0; row < 2; row++) {
       for (let col = 0; col < cols; col++) {
         const i = row * cols + col;
         const r1 = seededRand(baseSeed + i * 23 + 11);
         const r2 = seededRand(baseSeed + i * 23 + 12);
-        const baseX = -width / 2 + (col / (cols - 1)) * width + (row === 1 ? 0.22 : 0);
-        const baseZ = row === 0 ? -0.3 : 0.34;
+        const baseX = -width / 2 + (col / (cols - 1)) * width + (row === 1 ? 0.19 : 0);
+        const baseZ = row === 0 ? -0.34 : 0.34;
         seeds.push(
           buildPersonSeed(
-            Math.max(-1.72, Math.min(1.72, baseX + (r1 - 0.5) * 0.14)),
+            Math.max(-1.74, Math.min(1.74, baseX + (r1 - 0.5) * 0.12)),
             baseZ + (r2 - 0.5) * 0.12,
-            baseSeed + i * 23
+            baseSeed + i * 23,
+            { isFrontRow: row === 0 }
           )
         );
       }
@@ -309,41 +424,399 @@ export function generateCrowdSeeds(
     return seeds;
   }
 
-  // 'crowd_large': 32 concertgoers across 4.4m x 4.4m
-  const cols = 6;
-  const rows = 5;
+  // 'crowd_large': 42 concertgoers staggered across 4.6m x 4.6m
+  const cols = 7;
+  const rows = 6;
   for (let row = 0; row < rows; row++) {
     for (let col = 0; col < cols; col++) {
       const i = row * cols + col;
       const r1 = seededRand(baseSeed + i * 29 + 11);
       const r2 = seededRand(baseSeed + i * 29 + 12);
-      const bx = -2.0 + (col / (cols - 1)) * 4.0 + (row % 2 === 1 ? 0.24 : -0.1);
-      const bz = -1.9 + (row / (rows - 1)) * 3.8;
+      const bx = -2.02 + (col / (cols - 1)) * 4.04 + (row % 2 === 1 ? 0.22 : -0.1);
+      const bz = -2.0 + (row / (rows - 1)) * 4.0;
       seeds.push(
         buildPersonSeed(
-          Math.max(-2.15, Math.min(2.15, bx + (r1 - 0.5) * 0.34)),
-          Math.max(-2.15, Math.min(2.15, bz + (r2 - 0.5) * 0.34)),
-          baseSeed + i * 29
+          Math.max(-2.18, Math.min(2.18, bx + (r1 - 0.5) * 0.24)),
+          Math.max(-2.18, Math.min(2.18, bz + (r2 - 0.5) * 0.24)),
+          baseSeed + i * 29,
+          { forcePhoneOrRaise: i % 9 === 0 }
         )
       );
     }
   }
-  for (let extra = 0; extra < 2; extra++) {
-    const r1 = seededRand(baseSeed + 500 + extra);
-    const r2 = seededRand(baseSeed + 600 + extra);
-    seeds.push(
-      buildPersonSeed(
-        (r1 - 0.5) * 2.4,
-        (r2 - 0.5) * 2.4,
-        baseSeed + 700 + extra * 31,
-        true
-      )
-    );
-  }
   return seeds;
 }
 
-// 2. Stylized Light-Reactive Concert Crowd Cluster (Rendered globally via CrowdInstancedSystem)
+interface GroundObstacle {
+  x: number;
+  z: number;
+  hw: number;
+  hd: number;
+  kind: 'barrier' | 'foh' | 'hardware';
+}
+
+function estimateBlockGroundHalfExtents(b: VoxelBlock): { hw: number; hd: number } {
+  if (b.type === 'mojo_barrier') return { hw: 0.52, hd: 0.58 };
+  if (b.type === 'foh_booth') return { hw: 1.95, hd: 1.75 };
+  if (b.type === 'stage_block') {
+    const w = b.scaleW ?? 2;
+    const d = b.shape === 'cylinder' ? w : b.shape === 'wedge' ? Math.max(1, w * 0.5) : 2.2;
+    const c = Math.abs(Math.cos(b.rotY));
+    const s = Math.abs(Math.sin(b.rotY));
+    return { hw: (w * c + d * s) * 0.5 + 0.15, hd: (w * s + d * c) * 0.5 + 0.15 };
+  }
+  if (b.type === 'subwoofer') return { hw: 0.72, hd: 0.55 };
+  if (b.type === 'rig_concrete_ballast' || b.type === 'rig_water_ballast') {
+    return { hw: 0.9, hd: 0.9 };
+  }
+  if (b.type === 'truss_vertical' || b.type === 'rig_distro_rack' || b.type === 'rig_flight_case') {
+    return { hw: 0.65, hd: 0.65 };
+  }
+  return { hw: 0.55, hd: 0.55 };
+}
+
+function collidesObstacle(x: number, z: number, pad: number, obs: GroundObstacle[]): boolean {
+  for (let i = 0; i < obs.length; i++) {
+    const o = obs[i];
+    if (Math.abs(x - o.x) < o.hw + pad && Math.abs(z - o.z) < o.hd + pad) {
+      return true;
+    }
+  }
+  return false;
+}
+
+/**
+ * Generates the unified festival audience field (2,000+ instanced people when crowd blocks exist)
+ * plus 6-8 distinct security guard figures stationed inside the front-of-stage Mojo barricade pit.
+ */
+export function generateArenaCrowdAndPitLayout(blocks: VoxelBlock[]): ArenaCrowdAndPitLayout {
+  const crowdBlocks: VoxelBlock[] = [];
+  const barrierBlocks: VoxelBlock[] = [];
+  const obstacles: GroundObstacle[] = [];
+  const fohCenters: Array<{ x: number; z: number }> = [];
+
+  for (let i = 0; i < blocks.length; i++) {
+    const b = blocks[i];
+    if (b.type === 'crowd_small' || b.type === 'crowd_row' || b.type === 'crowd_large') {
+      crowdBlocks.push(b);
+      continue;
+    }
+    if (b.type === 'mojo_barrier') {
+      barrierBlocks.push(b);
+      const c = Math.abs(Math.cos(b.rotY));
+      const s = Math.abs(Math.sin(b.rotY));
+      obstacles.push({
+        x: b.gx,
+        z: b.gz,
+        hw: 0.52 * c + 0.56 * s,
+        hd: 0.52 * s + 0.56 * c,
+        kind: 'barrier',
+      });
+      continue;
+    }
+    if (b.gy < 2.2) {
+      const ext = estimateBlockGroundHalfExtents(b);
+      obstacles.push({
+        x: b.gx,
+        z: b.gz,
+        hw: ext.hw,
+        hd: ext.hd,
+        kind: b.type === 'foh_booth' ? 'foh' : 'hardware',
+      });
+      if (b.type === 'foh_booth') {
+        fohCenters.push({ x: b.gx, z: b.gz });
+      }
+    }
+  }
+
+  // 1. Place 6-8 Security Guards inside the security pit gap behind Mojo barriers (facing +Z toward crowd)
+  const securityGuards: SecurityGuardSeed[] = [];
+  if (barrierBlocks.length > 0) {
+    // Prefer primary front-facing barrier line; if 360-degree pit, sample across all barrier blocks
+    const frontFacingBarriers = barrierBlocks.filter((b) => Math.cos(b.rotY) > 0.55);
+    const guardSource =
+      frontFacingBarriers.length >= 4
+        ? [...frontFacingBarriers].sort((a, b) => a.gx - b.gx)
+        : [...barrierBlocks].sort(
+            (a, b) => Math.atan2(a.gz, a.gx) - Math.atan2(b.gz, b.gx)
+          );
+
+    const guardCount = guardSource.length >= 10 ? 7 : 6;
+    const guardPoses: SecurityGuardPose[] = [
+      'arms_crossed',
+      'hands_clasped',
+      'radio_watch',
+      'flashlight_watch',
+      'hands_clasped',
+      'arms_crossed',
+      'radio_watch',
+    ];
+
+    const usedGuardXs: number[] = [];
+    for (let gIdx = 0; gIdx < guardCount; gIdx++) {
+      const norm = (gIdx + 0.5) / guardCount;
+      const bIndex = Math.min(
+        guardSource.length - 1,
+        Math.max(0, Math.floor(norm * guardSource.length))
+      );
+      const barrier = guardSource[bIndex];
+      // Barrier local +Z points to crowd (sinR, cosR); stage/pit is local -Z (-sinR, -cosR)
+      const crowdDirX = Math.sin(barrier.rotY);
+      const crowdDirZ = Math.cos(barrier.rotY);
+
+      let gx = barrier.gx - crowdDirX * 0.86;
+      let gz = barrier.gz - crowdDirZ * 0.86;
+
+      // Ensure guard never clips hardware (subwoofer) or another guard
+      const hwObs = obstacles.filter((o) => o.kind !== 'barrier');
+      if (collidesObstacle(gx, gz, 0.28, hwObs)) {
+        gx = barrier.gx - crowdDirX * 0.68;
+        gz = barrier.gz - crowdDirZ * 0.68;
+      }
+      if (usedGuardXs.some((px) => Math.abs(px - gx) < 0.7 && Math.abs(gz - barrier.gz) < 2.0)) {
+        const tangX = crowdDirZ;
+        const tangZ = -crowdDirX;
+        gx += tangX * (gIdx % 2 === 0 ? 0.85 : -0.85);
+        gz += tangZ * (gIdx % 2 === 0 ? 0.85 : -0.85);
+      }
+      usedGuardXs.push(gx);
+
+      const s1 = seededRand(gIdx * 53 + 17);
+      const s2 = seededRand(gIdx * 53 + 29);
+      const s3 = seededRand(gIdx * 53 + 41);
+
+      securityGuards.push({
+        wx: Number(gx.toFixed(3)),
+        wy: barrier.gy,
+        wz: Number(gz.toFixed(3)),
+        worldYaw: barrier.rotY + Math.PI + (s1 - 0.5) * 0.26,
+        scaleY: (1.76 + s2 * 0.14) / 1.76,
+        scaleXZ: 0.98 + s3 * 0.1,
+        phase: s1 * Math.PI * 2,
+        poseMode: guardPoses[gIdx % guardPoses.length],
+        hasCap: gIdx % 3 !== 1,
+        skinColor: SKIN_TONES[Math.floor(s2 * SKIN_TONES.length) % SKIN_TONES.length],
+        hairColor:
+          HAIR_AND_CAP_COLORS[
+            Math.floor(s3 * 4) % 4
+          ],
+      });
+    }
+  }
+
+  // 2. If no crowd blocks are placed, return guards only (respects Clear Crowd & Empty Arena)
+  if (crowdBlocks.length === 0) {
+    return { crowdPeople: [], securityGuards };
+  }
+
+  // Detect primary front barrier Z line for front-row lean/jump behavior
+  let frontBarrierMaxZ = -Infinity;
+  let frontBarrierMinZ = Infinity;
+  let hasFrontBarrier = false;
+  let is360Stage = false;
+
+  if (barrierBlocks.length > 0) {
+    const rearFacingCount = barrierBlocks.filter((b) => Math.cos(b.rotY) < -0.5).length;
+    const frontFacingCount = barrierBlocks.filter((b) => Math.cos(b.rotY) > 0.5).length;
+    is360Stage = rearFacingCount >= 3 && frontFacingCount >= 3;
+
+    for (const b of barrierBlocks) {
+      if (Math.cos(b.rotY) > 0.5) {
+        hasFrontBarrier = true;
+        if (b.gz > frontBarrierMaxZ) frontBarrierMaxZ = b.gz;
+        if (b.gz < frontBarrierMinZ) frontBarrierMinZ = b.gz;
+      }
+    }
+  }
+
+  // Estimate stage front edge if no barrier placed
+  if (!hasFrontBarrier) {
+    let stageMaxZ = 1.6;
+    for (const b of blocks) {
+      if (b.gy < 2.2 && (b.type === 'stage_block' || b.type === 'subwoofer')) {
+        if (b.gz + 1.0 > stageMaxZ) stageMaxZ = b.gz + 1.0;
+      }
+    }
+    frontBarrierMaxZ = stageMaxZ;
+    frontBarrierMinZ = stageMaxZ;
+  }
+
+  const frontRowCutZ = frontBarrierMaxZ + 2.85;
+  const crowdPeople: WorldCrowdPersonSeed[] = [];
+  const occupiedCells = new Set<number>();
+
+  const tryClaimCell = (wx: number, wz: number): boolean => {
+    const gx = Math.round(wx * 2.35);
+    const gz = Math.round(wz * 2.35);
+    const key = (gx + 512) * 2048 + (gz + 512);
+    if (occupiedCells.has(key)) return false;
+    occupiedCells.add(key);
+    return true;
+  };
+
+  // A. Emit placed Crowd Blocks first
+  for (let bIdx = 0; bIdx < crowdBlocks.length; bIdx++) {
+    const b = crowdBlocks[bIdx];
+    const variant = b.type as CrowdBlockType;
+    const seeds = generateCrowdSeeds(variant, b);
+    const cosR = Math.cos(b.rotY);
+    const sinR = Math.sin(b.rotY);
+
+    for (let i = 0; i < seeds.length; i++) {
+      const s = seeds[i];
+      const wx = b.gx + s.x * cosR + s.z * sinR;
+      const wz = b.gz - s.x * sinR + s.z * cosR;
+      if (collidesObstacle(wx, wz, 0.24, obstacles)) continue;
+      tryClaimCell(wx, wz);
+      const isFrontRow =
+        s.isFrontRow ||
+        (!is360Stage && wz >= frontBarrierMinZ + 0.5 && wz <= frontRowCutZ) ||
+        (is360Stage && Math.hypot(wx, wz) <= 8.2);
+      crowdPeople.push({
+        ...s,
+        isFrontRow,
+        poseMode:
+          isFrontRow && s.poseMode === 'nod'
+            ? i % 2 === 0
+              ? 'lean_rail'
+              : 'jump'
+            : s.poseMode,
+        wx,
+        wy: b.gy,
+        wz,
+        worldYaw: b.rotY + s.yaw,
+      });
+    }
+  }
+
+  // B. Synthesize dense front-rail line directly behind every Mojo barrier (+0.74m crowd lip)
+  if (barrierBlocks.length > 0) {
+    for (let bi = 0; bi < barrierBlocks.length; bi++) {
+      const bar = barrierBlocks[bi];
+      const nx = Math.sin(bar.rotY);
+      const nz = Math.cos(bar.rotY);
+      const tx = nz;
+      const tz = -nx;
+      for (const lateral of [-0.26, 0.26]) {
+        for (const depth of [0.72, 1.24]) {
+          if (crowdPeople.length >= TARGET_FESTIVAL_CROWD_COUNT + 160) break;
+          const rJit = seededRand(bi * 37 + Math.round(lateral * 10 + depth * 20));
+          const wx = bar.gx + nx * (depth + (rJit - 0.5) * 0.14) + tx * lateral;
+          const wz = bar.gz + nz * (depth + (rJit - 0.5) * 0.14) + tz * lateral;
+          if (collidesObstacle(wx, wz, 0.25, obstacles)) continue;
+          if (!tryClaimCell(wx, wz)) continue;
+          const seed = buildPersonSeed(0, 0, 9000 + bi * 13 + Math.round(depth * 10 + lateral * 7), {
+            isFrontRow: true,
+            depthNormalized: 0.02,
+          });
+          crowdPeople.push({
+            ...seed,
+            wx,
+            wy: bar.gy,
+            wz,
+            worldYaw: bar.rotY + seed.yaw,
+          });
+        }
+      }
+    }
+  }
+
+  // C. Expand massive open-air festival arena bowl field up to 2,240+ total crowd figures
+  if (crowdPeople.length < TARGET_FESTIVAL_CROWD_COUNT) {
+    if (is360Stage) {
+      // 360-degree arena radial crowd rings surrounding central island
+      let ringIdx = 0;
+      for (let rad = 5.4; rad <= 23.0 && crowdPeople.length < TARGET_FESTIVAL_CROWD_COUNT; rad += 0.62) {
+        const circumference = 2 * Math.PI * rad;
+        const stepAngle = 0.62 / rad;
+        const depthNorm = Math.min(1, (rad - 5.4) / 17.6);
+        let aIdx = 0;
+        for (let ang = 0; ang < Math.PI * 2 - 0.02; ang += stepAngle) {
+          aIdx++;
+          const seedVal = 20000 + ringIdx * 317 + aIdx * 19;
+          const rx = (seededRand(seedVal + 1) - 0.5) * 0.28;
+          const rz = (seededRand(seedVal + 2) - 0.5) * 0.28;
+          if (depthNorm > 0.72 && seededRand(seedVal + 3) > 0.78) continue;
+          const wx = Math.sin(ang) * rad + rx;
+          const wz = Math.cos(ang) * rad + rz;
+          if (collidesObstacle(wx, wz, 0.28, obstacles)) continue;
+          if (!tryClaimCell(wx, wz)) continue;
+          // Face inward toward (0, 0) center stage (local forward = -Z -> yaw = atan2(-dx, -dz) = ang)
+          const seed = buildPersonSeed(0, 0, seedVal, {
+            isFrontRow: rad < 7.2,
+            depthNormalized: depthNorm,
+          });
+          crowdPeople.push({
+            ...seed,
+            wx,
+            wy: 0,
+            wz,
+            worldYaw: ang + seed.yaw,
+          });
+          if (crowdPeople.length >= TARGET_FESTIVAL_CROWD_COUNT) break;
+        }
+        ringIdx++;
+        void circumference;
+      }
+    } else {
+      // Frontal festival mainstage bowl: dense staggered pit -> wide FOH -> fog horizon fade
+      const startZ = Math.max(-2.0, frontBarrierMaxZ + 1.45);
+      const endZ = startZ + 30.5;
+      let rowNum = 0;
+      for (let z = startZ; z <= endZ && crowdPeople.length < TARGET_FESTIVAL_CROWD_COUNT; z += 0.56) {
+        rowNum++;
+        const depthNorm = Math.min(1, (z - startZ) / (endZ - startZ));
+        const halfWidth = 11.5 + depthNorm * 13.5; // Flares out cleanly from 23m front to 50m rear bowl
+        const xStep = 0.54 + depthNorm * 0.16;
+        const rowOffset = (rowNum % 2) * (xStep * 0.5);
+
+        let colNum = 0;
+        for (let x = -halfWidth + rowOffset; x <= halfWidth; x += xStep) {
+          colNum++;
+          const seedVal = 30000 + rowNum * 503 + colNum * 23;
+          const jitX = (seededRand(seedVal + 1) - 0.5) * 0.26;
+          const jitZ = (seededRand(seedVal + 2) - 0.5) * 0.24;
+          const wx = x + jitX;
+          const wz = z + jitZ;
+
+          // Taper outer rear corners naturally + keep thin walkway gaps near FOH booth
+          const edgeRatio = Math.abs(wx) / halfWidth;
+          if (depthNorm > 0.65 && edgeRatio > 0.8 && seededRand(seedVal + 3) > 0.62) {
+            continue;
+          }
+          if (
+            fohCenters.some(
+              (f) => Math.abs(wx - f.x) < 2.2 && Math.abs(wz - f.z) < 2.05
+            )
+          ) {
+            continue;
+          }
+          if (collidesObstacle(wx, wz, 0.26, obstacles)) continue;
+          if (!tryClaimCell(wx, wz)) continue;
+
+          // Slight inward angle toward stage center (0, -2) for wide wing spectators
+          const angleToStage = Math.atan2(wx, Math.max(4, wz + 2.5)) * 0.42;
+          const seed = buildPersonSeed(0, 0, seedVal, {
+            isFrontRow: wz <= frontRowCutZ,
+            depthNormalized: depthNorm,
+          });
+          crowdPeople.push({
+            ...seed,
+            wx,
+            wy: 0,
+            wz,
+            worldYaw: angleToStage + seed.yaw,
+          });
+          if (crowdPeople.length >= TARGET_FESTIVAL_CROWD_COUNT) break;
+        }
+      }
+    }
+  }
+
+  return { crowdPeople, securityGuards };
+}
+
+// 2. Stylized Light-Reactive Concert Crowd Cluster (Rendered globally via InstancedStageBatcher)
 function buildCrowdCluster(data: VoxelBlock, variant: CrowdBlockType): VoxelBlockInstance {
   const root = new THREE.Group();
   root.position.set(data.gx, data.gy, data.gz);
@@ -377,7 +850,7 @@ function buildCrowdCluster(data: VoxelBlock, variant: CrowdBlockType): VoxelBloc
       highlightWire.visible = h;
     },
     update() {
-      // Rendered and animated globally in 4 draw calls by InstancedStageBatcher
+      // Rendered and animated on GPU by InstancedStageBatcher
     },
     dispose() {
       hitMat.dispose();
@@ -433,7 +906,7 @@ function pushFohGeo(
   list.push(g);
 }
 
-// 3. FOH (Front of House) Control Tent / Riser (merged static meshes + shared materials, zero per-booth PointLight)
+// 3. FOH (Front of House) Control Tent / Riser
 function buildFohBooth(data: VoxelBlock): VoxelBlockInstance {
   const root = new THREE.Group();
   root.position.set(data.gx, data.gy, data.gz);
@@ -450,35 +923,29 @@ function buildFohBooth(data: VoxelBlock): VoxelBlockInstance {
   const brassGeos: THREE.BufferGeometry[] = [];
   const copperGeos: THREE.BufferGeometry[] = [];
 
-  // Elevated StageDex Riser Deck & Powder-Coat Beveled Console Desk
   pushFohGeo(deckGeos, new THREE.BoxGeometry(3.0, 0.12, 2.6), 0, 0.62, 0);
   pushFohGeo(railGeos, new THREE.BoxGeometry(3.04, 0.13, 0.045), 0, 0.62, 1.3);
   pushFohGeo(railGeos, new THREE.BoxGeometry(3.04, 0.13, 0.045), 0, 0.62, -1.3);
   pushFohGeo(bodyGeos, createBeveledChassisGeometry(2.18, 0.1, 0.62, 0.016), 0, 1.43, -0.56, 0.12, 0, 0);
-  // Padded console armrest & side wing cheek blocks
   pushFohGeo(darkGeos, createBeveledChassisGeometry(2.2, 0.036, 0.085, 0.01), 0, 1.445, -0.26);
   for (const sx of [-1.09, 1.09]) {
     pushFohGeo(bodyGeos, createBeveledChassisGeometry(0.06, 0.14, 0.66, 0.012), sx, 1.45, -0.56, 0.12, 0, 0);
   }
-  // Under-desk 19" touring FOH rack units + recessed butterfly latches
   pushFohGeo(darkGeos, createBeveledChassisGeometry(2.3, 0.72, 0.68, 0.016), 0, 1.04, -0.58);
   for (let r = 0; r < 4; r++) {
     pushFohGeo(railGeos, new THREE.BoxGeometry(0.72, 0.09, 0.02), -0.62, 0.82 + r * 0.12, -0.23);
     pushFohGeo(railGeos, new THREE.BoxGeometry(0.72, 0.09, 0.02), 0.62, 0.82 + r * 0.12, -0.23);
   }
-  // Motorized console faders & rotary encoder knobs across console surface
   for (let f = -8; f <= 8; f++) {
     pushFohGeo(railGeos, new THREE.BoxGeometry(0.024, 0.026, 0.042), f * 0.1, 1.495, -0.44, 0.12, 0, 0);
     if (f % 2 === 0) {
       pushFohGeo(brassGeos, new THREE.CylinderGeometry(0.012, 0.014, 0.024, 8), f * 0.1, 1.505, -0.58, 0.12, 0, 0);
     }
   }
-  // Twin Littlite gooseneck console task lamps
   for (const lx of [-0.95, 0.95]) {
     pushFohGeo(railGeos, new THREE.CylinderGeometry(0.008, 0.01, 0.24, 7), lx, 1.58, -0.82, 0.36, 0, 0);
     pushFohGeo(darkGeos, new THREE.CylinderGeometry(0.018, 0.028, 0.06, 8), lx, 1.68, -0.74, 1.25, 0, 0);
   }
-  // Heavy FOH rear cable snake umbilical + copper-orange fiber/AES loop descending into stage deck
   const snakeCurve = new THREE.CatmullRomCurve3([
     new THREE.Vector3(0.25, 1.32, -0.82),
     new THREE.Vector3(0.45, 0.92, -0.96),
@@ -493,7 +960,6 @@ function buildFohBooth(data: VoxelBlock): VoxelBlockInstance {
   ]);
   pushFohGeo(copperGeos, new THREE.TubeGeometry(fohCopperCurve, 10, 0.014, 7, false));
 
-  // FOH Operator High Stool with cushioned seat & chrome footrest ring
   pushFohGeo(darkGeos, new THREE.CylinderGeometry(0.21, 0.21, 0.07, 14), 0.12, 1.24, 0.32);
   pushFohGeo(darkGeos, new THREE.BoxGeometry(0.36, 0.2, 0.055), 0.12, 1.44, 0.51, -0.1, 0, 0);
   pushFohGeo(railGeos, new THREE.CylinderGeometry(0.028, 0.028, 0.56, 8), 0.12, 0.94, 0.32);
@@ -503,7 +969,6 @@ function buildFohBooth(data: VoxelBlock): VoxelBlockInstance {
     pushFohGeo(railGeos, new THREE.BoxGeometry(0.032, 0.024, 0.24), 0.12 + Math.sin(la) * 0.12, 0.69, 0.32 + Math.cos(la) * 0.12, 0, la, 0);
   }
 
-  // 6 Vertical Telescopic Riser Legs + diagonal under-deck Layher sway X-braces + rubber footpads
   for (const [lx, lz] of [
     [-1.4, -1.2],
     [0, -1.2],
@@ -526,25 +991,11 @@ function buildFohBooth(data: VoxelBlock): VoxelBlockInstance {
     pushFohGeo(railGeos, new THREE.CylinderGeometry(0.014, 0.014, 2.42, 6), lx, 0.31, 0, -1.34, 0, 0);
   }
 
-  // Rear Access Steps with diamond-tread plates & safety edge trim
   for (let s = 0; s < 3; s++) {
-    pushFohGeo(
-      treadGeos,
-      new THREE.BoxGeometry(0.95, 0.06, 0.26),
-      0,
-      0.16 + s * 0.17,
-      1.32 - s * 0.14
-    );
-    pushFohGeo(
-      railGeos,
-      new THREE.BoxGeometry(0.96, 0.015, 0.03),
-      0,
-      0.19 + s * 0.17,
-      1.44 - s * 0.14
-    );
+    pushFohGeo(treadGeos, new THREE.BoxGeometry(0.95, 0.06, 0.26), 0, 0.16 + s * 0.17, 1.32 - s * 0.14);
+    pushFohGeo(railGeos, new THREE.BoxGeometry(0.96, 0.015, 0.03), 0, 0.19 + s * 0.17, 1.44 - s * 0.14);
   }
 
-  // Perimeter Brushed Safety Railings
   for (const sx of [-1.45, 1.45]) {
     pushFohGeo(railGeos, new THREE.BoxGeometry(0.03, 0.035, 2.48), sx, 1.54, 0);
     pushFohGeo(railGeos, new THREE.BoxGeometry(0.03, 0.035, 2.48), sx, 1.12, 0);
@@ -554,18 +1005,11 @@ function buildFohBooth(data: VoxelBlock): VoxelBlockInstance {
   }
   pushFohGeo(railGeos, new THREE.BoxGeometry(2.9, 0.035, 0.035), 0, 1.52, -1.24);
 
-  // 4 Corner Aluminum Box-Truss Posts with authentic diagonal X-bracing lacing
   for (const cx of [-1.38, 1.38]) {
     for (const cz of [-1.18, 1.18]) {
       for (const ox of [-0.07, 0.07]) {
         for (const oz of [-0.07, 0.07]) {
-          pushFohGeo(
-            trussGeos,
-            new THREE.CylinderGeometry(0.024, 0.024, 1.98, 6),
-            cx + ox,
-            1.67,
-            cz + oz
-          );
+          pushFohGeo(trussGeos, new THREE.CylinderGeometry(0.024, 0.024, 1.98, 6), cx + ox, 1.67, cz + oz);
         }
       }
       for (let b = 0; b < 5; b++) {
@@ -584,7 +1028,6 @@ function buildFohBooth(data: VoxelBlock): VoxelBlockInstance {
     }
   }
 
-  // Fascia Beams, Canopy Perimeter Valance Skirt, Stage Lab Corner Gussets & Pitched Canopy Roof
   pushFohGeo(trussGeos, new THREE.BoxGeometry(2.96, 0.12, 0.12), 0, 2.66, -1.2);
   pushFohGeo(trussGeos, new THREE.BoxGeometry(2.96, 0.12, 0.12), 0, 2.66, 1.2);
   pushFohGeo(trussGeos, new THREE.BoxGeometry(0.12, 0.12, 2.56), -1.4, 2.66, 0);
@@ -614,7 +1057,6 @@ function buildFohBooth(data: VoxelBlock): VoxelBlockInstance {
     0.94
   );
 
-  // 3 Angled Beveled Operator Monitor Bezel Shells
   for (const sx of [-0.66, 0, 0.66]) {
     pushFohGeo(bodyGeos, createBeveledChassisGeometry(0.51, 0.29, 0.036, 0.008), sx, 1.56, -0.78, -0.22, 0, 0);
   }
@@ -660,9 +1102,6 @@ function buildFohBooth(data: VoxelBlock): VoxelBlockInstance {
   addMerged(treadGeos, SHARED_DIAMOND_TREAD_MAT);
   addMerged(brassGeos, SHARED_BRASS_MAT);
   addMerged(copperGeos, SHARED_COPPER_CABLE_MAT);
-  void SHARED_STEEL_MAT;
-  void SHARED_BODY_MAT;
-  void SHARED_DARK_MAT;
 
   root.userData.localSolidBox = new THREE.Box3(
     new THREE.Vector3(-1.5, 0, -1.3),

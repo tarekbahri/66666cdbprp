@@ -290,11 +290,146 @@ export const SHARED_DIAMOND_TREAD_MAT = new THREE.MeshStandardMaterial({
   metalness: 0.72,
 });
 
-// Shared Crowd Rim-Light + Subsurface Scattering Uniforms
+// Shared Crowd Rim-Light + Subsurface Scattering + GPU Skeletal Animation Uniforms
 export const SHARED_CROWD_RIM_UNIFORMS = {
   uCrowdRimColor: { value: new THREE.Color(0x000000) },
   uCrowdRimStrength: { value: 0.0 },
 };
+
+export const SHARED_CROWD_ANIM_UNIFORMS = {
+  uCrowdTime: { value: 0.0 },
+  uCrowdBpmScale: { value: 1.0 },
+  uCrowdEnergy: { value: 0.32 },
+  uCrowdDropBoost: { value: 0.0 },
+};
+
+const CROWD_VERTEX_COMMON_GLSL = `
+attribute vec4 aPartInfo;
+#ifdef USE_INSTANCING
+  attribute vec4 aCrowdAnim;
+#endif
+uniform float uCrowdTime;
+uniform float uCrowdBpmScale;
+uniform float uCrowdEnergy;
+uniform float uCrowdDropBoost;
+varying vec3 vCrowdViewPos;
+varying vec3 vCrowdWorldPos;
+
+mat3 crowdRotX(float a) {
+  float c = cos(a);
+  float s = sin(a);
+  return mat3(
+    vec3(1.0, 0.0, 0.0),
+    vec3(0.0, c, s),
+    vec3(0.0, -s, c)
+  );
+}
+mat3 crowdRotY(float a) {
+  float c = cos(a);
+  float s = sin(a);
+  return mat3(
+    vec3(c, 0.0, -s),
+    vec3(0.0, 1.0, 0.0),
+    vec3(s, 0.0, c)
+  );
+}
+mat3 crowdRotZ(float a) {
+  float c = cos(a);
+  float s = sin(a);
+  return mat3(
+    vec3(c, s, 0.0),
+    vec3(-s, c, 0.0),
+    vec3(0.0, 0.0, 1.0)
+  );
+}
+`;
+
+const CROWD_VERTEX_SETUP_GLSL = `
+#ifdef USE_INSTANCING
+  float crPhase = aCrowdAnim.x;
+  float crSpd = aCrowdAnim.y * uCrowdBpmScale;
+  float crPoseInt = aCrowdAnim.z;
+  float crFront = aCrowdAnim.w;
+#else
+  float crPhase = 0.0;
+  float crSpd = 1.6;
+  float crPoseInt = 0.4;
+  float crFront = 0.0;
+#endif
+float crBeat = sin(uCrowdTime * crSpd * 2.0 + crPhase);
+float crGroove = sin(uCrowdTime * crSpd + crPhase);
+float crArmLWave = sin(uCrowdTime * crSpd * 1.65 + crPhase * 1.37);
+float crArmRWave = sin(uCrowdTime * crSpd * 1.65 + crPhase * 1.37 + 0.55);
+float crEnergy = clamp(0.28 + uCrowdEnergy * 0.72 + uCrowdDropBoost * 0.78 + crFront * 0.36, 0.24, 1.95);
+float crJumpWeight = clamp((crPoseInt - 0.72) * 3.5, 0.0, 1.0) * (0.35 + 0.65 * crFront) + uCrowdDropBoost * (0.45 + 0.45 * crFront);
+float crJumpWave = pow(max(0.0, sin(uCrowdTime * crSpd * 2.05 + crPhase)), 3.0);
+float crJumpY = crJumpWave * (0.08 + uCrowdEnergy * 0.075 + uCrowdDropBoost * 0.115) * clamp(crJumpWeight, 0.0, 1.25);
+float crBobY = abs(crBeat) * 0.022 * crEnergy;
+float crLeanX = -(crFront * 0.13 + crPoseInt * 0.04 + uCrowdDropBoost * 0.05) + 0.025 * cos(uCrowdTime * 1.15 + crPhase);
+float crSwayZ = crGroove * (0.036 + 0.022 * crEnergy);
+float crNodX = crBeat * (0.045 + 0.055 * crEnergy) - crFront * 0.045;
+mat3 crHipM = crowdRotZ(crSwayZ * 0.25);
+mat3 crTorsoM = crowdRotY(crSwayZ * 0.45) * crowdRotZ(crSwayZ) * crowdRotX(crLeanX);
+mat3 crHeadM = crowdRotX(crNodX);
+float crArmLRotX = crArmLWave * (0.14 + 0.16 * crPoseInt) * crEnergy;
+float crArmLRotZ = crSwayZ * 1.3 + (0.08 * sin(uCrowdTime * crSpd * 1.8 + crPhase) * crPoseInt);
+float crArmRRotX = crArmRWave * (0.14 + 0.16 * crPoseInt) * crEnergy;
+float crArmRRotZ = crSwayZ * 1.3 - (0.08 * sin(uCrowdTime * crSpd * 1.8 + crPhase + 0.7) * crPoseInt);
+mat3 crArmLM = crowdRotZ(crArmLRotZ) * crowdRotX(crArmLRotX);
+mat3 crArmRM = crowdRotZ(crArmRRotZ) * crowdRotX(crArmRRotX);
+float crZone = aPartInfo.x;
+`;
+
+function injectCrowdVertexAnimation(shader: THREE.WebGLProgramParametersWithUniforms) {
+  shader.uniforms.uCrowdTime = SHARED_CROWD_ANIM_UNIFORMS.uCrowdTime;
+  shader.uniforms.uCrowdBpmScale = SHARED_CROWD_ANIM_UNIFORMS.uCrowdBpmScale;
+  shader.uniforms.uCrowdEnergy = SHARED_CROWD_ANIM_UNIFORMS.uCrowdEnergy;
+  shader.uniforms.uCrowdDropBoost = SHARED_CROWD_ANIM_UNIFORMS.uCrowdDropBoost;
+
+  shader.vertexShader = shader.vertexShader
+    .replace(
+      '#include <common>',
+      `#include <common>
+${CROWD_VERTEX_COMMON_GLSL}`
+    )
+    .replace(
+      '#include <beginnormal_vertex>',
+      `#include <beginnormal_vertex>
+${CROWD_VERTEX_SETUP_GLSL}
+if (crZone > 0.5 && crZone < 1.5) {
+  objectNormal = normalize(crHipM * objectNormal);
+} else if (crZone >= 1.5 && crZone < 2.5) {
+  objectNormal = normalize(crTorsoM * objectNormal);
+} else if (crZone >= 2.5 && crZone < 3.5) {
+  objectNormal = normalize(crTorsoM * (crHeadM * objectNormal));
+} else if (crZone >= 3.5 && crZone < 4.5) {
+  objectNormal = normalize(crTorsoM * (crArmLM * objectNormal));
+} else if (crZone >= 4.5 && crZone < 5.5) {
+  objectNormal = normalize(crTorsoM * (crArmRM * objectNormal));
+}`
+    )
+    .replace(
+      '#include <begin_vertex>',
+      `#include <begin_vertex>
+if (crZone > 5.5) {
+  transformed.xz *= (1.0 - clamp(crJumpY * 1.5, 0.0, 0.34));
+} else if (crZone < 0.5) {
+  transformed.y += crJumpY;
+} else if (crZone < 1.5) {
+  transformed = crHipM * (transformed - vec3(0.0, 0.45, 0.0)) + vec3(0.0, 0.45 + crJumpY * 0.92, 0.0);
+} else if (crZone < 2.5) {
+  transformed = crTorsoM * (transformed - vec3(0.0, 0.92, 0.0)) + vec3(0.0, 0.92 + crJumpY + crBobY * 0.72, 0.0);
+} else if (crZone < 3.5) {
+  vec3 crPHead = crHeadM * (transformed - vec3(0.0, 1.48, 0.0)) + vec3(0.0, 1.48, 0.0);
+  transformed = crTorsoM * (crPHead - vec3(0.0, 0.92, 0.0)) + vec3(0.0, 0.92 + crJumpY + crBobY * 0.72, 0.0);
+} else if (crZone < 5.5) {
+  vec3 crPiv = aPartInfo.yzw;
+  mat3 crArmM = crZone < 4.5 ? crArmLM : crArmRM;
+  vec3 crPArm = crArmM * (transformed - crPiv) + crPiv;
+  transformed = crTorsoM * (crPArm - vec3(0.0, 0.92, 0.0)) + vec3(0.0, 0.92 + crJumpY + crBobY * 0.72, 0.0);
+}`
+    );
+}
 
 function createCrowdRimMaterial(options: {
   color: number;
@@ -306,6 +441,7 @@ function createCrowdRimMaterial(options: {
   fabricMicroSheen?: boolean;
   bumpMap?: THREE.Texture;
   bumpScale?: number;
+  cacheTag: string;
 }): THREE.MeshStandardMaterial {
   const {
     color,
@@ -317,6 +453,7 @@ function createCrowdRimMaterial(options: {
     fabricMicroSheen = false,
     bumpMap,
     bumpScale = 0.008,
+    cacheTag,
   } = options;
 
   const mat = new THREE.MeshStandardMaterial({
@@ -329,27 +466,24 @@ function createCrowdRimMaterial(options: {
     emissiveIntensity: 0,
   });
 
+  mat.customProgramCacheKey = () => `crowd-gpu-rim-${cacheTag}`;
+
   mat.onBeforeCompile = (shader) => {
     shader.uniforms.uCrowdRimColor = SHARED_CROWD_RIM_UNIFORMS.uCrowdRimColor;
     shader.uniforms.uCrowdRimStrength = SHARED_CROWD_RIM_UNIFORMS.uCrowdRimStrength;
 
-    shader.vertexShader = shader.vertexShader
-      .replace(
-        '#include <common>',
-        `#include <common>
-varying vec3 vCrowdViewPos;
-varying vec3 vCrowdWorldPos;`
-      )
-      .replace(
-        '#include <project_vertex>',
-        `#include <project_vertex>
+    injectCrowdVertexAnimation(shader);
+
+    shader.vertexShader = shader.vertexShader.replace(
+      '#include <project_vertex>',
+      `#include <project_vertex>
 vCrowdViewPos = -mvPosition.xyz;
 vec4 crowdWp = vec4(transformed, 1.0);
 #ifdef USE_INSTANCING
   crowdWp = instanceMatrix * crowdWp;
 #endif
 vCrowdWorldPos = (modelMatrix * crowdWp).xyz;`
-      );
+    );
 
     const fabricSnippet = fabricMicroSheen
       ? `float clothRipple = fract(sin(dot(floor(vCrowdWorldPos.xz * 48.0), vec2(12.9898, 78.233))) * 43758.5453);
@@ -388,66 +522,79 @@ ${sssSnippet}
 
 export const SHARED_CROWD_CLOTH_MAT = createCrowdRimMaterial({
   color: 0xffffff,
-  roughness: 0.84,
-  metalness: 0.04,
-  rimPower: 2.1,
-  rimGain: 1.08,
+  roughness: 0.82,
+  metalness: 0.05,
+  rimPower: 2.0,
+  rimGain: 1.14,
   fabricMicroSheen: true,
   bumpMap: _crowdFabricBump,
   bumpScale: 0.01,
+  cacheTag: 'cloth',
 });
 
 export const SHARED_CROWD_PANTS_MAT = createCrowdRimMaterial({
   color: 0xffffff,
-  roughness: 0.9,
+  roughness: 0.88,
   metalness: 0.03,
-  rimPower: 2.35,
-  rimGain: 0.78,
+  rimPower: 2.3,
+  rimGain: 0.82,
   fabricMicroSheen: true,
   bumpMap: _crowdFabricBump,
   bumpScale: 0.012,
+  cacheTag: 'pants',
 });
 
 export const SHARED_CROWD_SKIN_MAT = createCrowdRimMaterial({
   color: 0xffffff,
-  roughness: 0.5,
+  roughness: 0.48,
   metalness: 0.02,
-  rimPower: 2.0,
-  rimGain: 0.94,
-  sssStrength: 0.32,
+  rimPower: 1.95,
+  rimGain: 0.96,
+  sssStrength: 0.34,
+  cacheTag: 'skin',
 });
 
 export const SHARED_CROWD_HAIR_MAT = createCrowdRimMaterial({
   color: 0xffffff,
-  roughness: 0.62,
-  metalness: 0.09,
-  rimPower: 1.9,
-  rimGain: 1.12,
+  roughness: 0.58,
+  metalness: 0.1,
+  rimPower: 1.85,
+  rimGain: 1.18,
+  cacheTag: 'hair',
 });
 
 export const SHARED_CROWD_SHOE_MAT = createCrowdRimMaterial({
   color: 0xffffff,
-  roughness: 0.42,
-  metalness: 0.14,
+  roughness: 0.4,
+  metalness: 0.16,
   rimPower: 2.2,
-  rimGain: 0.78,
+  rimGain: 0.8,
+  cacheTag: 'shoe',
 });
 
 export const SHARED_CROWD_GLASSES_MAT = new THREE.MeshStandardMaterial({
   color: 0x080c14,
   roughness: 0.1,
-  metalness: 0.82,
+  metalness: 0.84,
   envMapIntensity: 1.5,
 });
+SHARED_CROWD_GLASSES_MAT.customProgramCacheKey = () => 'crowd-gpu-glasses';
+SHARED_CROWD_GLASSES_MAT.onBeforeCompile = (shader) => {
+  injectCrowdVertexAnimation(shader);
+};
 
 export const SHARED_CROWD_WRISTBAND_MAT = new THREE.MeshStandardMaterial({
   color: 0xffffff,
   emissive: 0xffffff,
-  emissiveIntensity: 0.28,
-  roughness: 0.25,
-  metalness: 0.1,
+  emissiveIntensity: 0.32,
+  roughness: 0.24,
+  metalness: 0.12,
   toneMapped: false,
 });
+SHARED_CROWD_WRISTBAND_MAT.customProgramCacheKey = () => 'crowd-gpu-wristband';
+SHARED_CROWD_WRISTBAND_MAT.onBeforeCompile = (shader) => {
+  injectCrowdVertexAnimation(shader);
+};
 
 export const SHARED_CROWD_SHADOW_MAT = new THREE.MeshBasicMaterial({
   color: 0xffffff,
@@ -456,6 +603,25 @@ export const SHARED_CROWD_SHADOW_MAT = new THREE.MeshBasicMaterial({
   opacity: 0.78,
   depthWrite: false,
 });
+SHARED_CROWD_SHADOW_MAT.customProgramCacheKey = () => 'crowd-gpu-shadow';
+SHARED_CROWD_SHADOW_MAT.onBeforeCompile = (shader) => {
+  shader.uniforms.uCrowdTime = SHARED_CROWD_ANIM_UNIFORMS.uCrowdTime;
+  shader.uniforms.uCrowdBpmScale = SHARED_CROWD_ANIM_UNIFORMS.uCrowdBpmScale;
+  shader.uniforms.uCrowdEnergy = SHARED_CROWD_ANIM_UNIFORMS.uCrowdEnergy;
+  shader.uniforms.uCrowdDropBoost = SHARED_CROWD_ANIM_UNIFORMS.uCrowdDropBoost;
+  shader.vertexShader = shader.vertexShader
+    .replace(
+      '#include <common>',
+      `#include <common>
+${CROWD_VERTEX_COMMON_GLSL}`
+    )
+    .replace(
+      '#include <begin_vertex>',
+      `#include <begin_vertex>
+${CROWD_VERTEX_SETUP_GLSL}
+transformed.xz *= (1.0 - clamp(crJumpY * 1.5, 0.0, 0.34));`
+    );
+};
 
 export const SHARED_CROWD_PHONE_MAT = new THREE.MeshStandardMaterial({
   color: 0x0b1220,
@@ -463,6 +629,50 @@ export const SHARED_CROWD_PHONE_MAT = new THREE.MeshStandardMaterial({
   emissiveIntensity: 0,
   roughness: 0.16,
   metalness: 0.18,
+});
+SHARED_CROWD_PHONE_MAT.customProgramCacheKey = () => 'crowd-gpu-phone';
+SHARED_CROWD_PHONE_MAT.onBeforeCompile = (shader) => {
+  injectCrowdVertexAnimation(shader);
+};
+
+// Security Pit Personnel Materials (Dark tactical uniform + Hi-Vis safety vest + reflective striping)
+export const SHARED_GUARD_UNIFORM_MAT = new THREE.MeshStandardMaterial({
+  color: 0x131822,
+  roughness: 0.78,
+  metalness: 0.08,
+  bumpMap: _crowdFabricBump,
+  bumpScale: 0.01,
+});
+
+export const SHARED_GUARD_VEST_MAT = new THREE.MeshStandardMaterial({
+  color: 0x76c900,
+  emissive: 0x2a4a00,
+  emissiveIntensity: 0.18,
+  roughness: 0.74,
+  metalness: 0.04,
+  bumpMap: _crowdFabricBump,
+  bumpScale: 0.008,
+});
+
+export const SHARED_GUARD_REFLECTIVE_MAT = new THREE.MeshStandardMaterial({
+  color: 0xdbeafe,
+  emissive: 0x475569,
+  emissiveIntensity: 0.18,
+  roughness: 0.2,
+  metalness: 0.85,
+  envMapIntensity: 1.5,
+});
+
+export const SHARED_GUARD_SKIN_MAT = new THREE.MeshStandardMaterial({
+  color: 0xffffff,
+  roughness: 0.5,
+  metalness: 0.02,
+});
+
+export const SHARED_GUARD_HAIR_MAT = new THREE.MeshStandardMaterial({
+  color: 0xffffff,
+  roughness: 0.62,
+  metalness: 0.08,
 });
 
 const _rimCol = new THREE.Color();
@@ -473,19 +683,31 @@ export function updateSharedCrowdRimLight(
   consoleState: ConsoleState,
   primaryColor: THREE.Color,
   secondaryColor: THREE.Color,
-  wallNow: number
+  wallNow: number,
+  audioBass = 0,
+  audioBeatPulse = 0
 ) {
+  const bpm = Math.max(60, Math.min(200, consoleState.bpm || 128));
+  SHARED_CROWD_ANIM_UNIFORMS.uCrowdTime.value = wallNow;
+  SHARED_CROWD_ANIM_UNIFORMS.uCrowdBpmScale.value = bpm / 128;
+
   const activeOutput =
     consoleState.masterPower &&
     !consoleState.momentaryBlackoutHold &&
     consoleState.masterDimmer > 0.01;
 
+  const beatEnergy = Math.min(1.25, Math.max(0.0, audioBass * 0.72 + audioBeatPulse * 0.65));
+
   if (!activeOutput) {
     SHARED_CROWD_RIM_UNIFORMS.uCrowdRimStrength.value = 0.0;
     SHARED_CROWD_RIM_UNIFORMS.uCrowdRimColor.value.setHex(0x000000);
+    SHARED_CROWD_ANIM_UNIFORMS.uCrowdEnergy.value = 0.18;
+    SHARED_CROWD_ANIM_UNIFORMS.uCrowdDropBoost.value = 0.0;
     SHARED_CROWD_PHONE_MAT.emissive.setHex(0x000000);
     SHARED_CROWD_PHONE_MAT.emissiveIntensity = 0;
     SHARED_CROWD_WRISTBAND_MAT.emissiveIntensity = 0.18;
+    SHARED_GUARD_REFLECTIVE_MAT.emissive.setHex(0x94a3b8);
+    SHARED_GUARD_REFLECTIVE_MAT.emissiveIntensity = 0.28;
     return;
   }
 
@@ -510,6 +732,18 @@ export function updateSharedCrowdRimLight(
       : 0.06
     : 1.0;
 
+  const dropBoost = Math.min(
+    1.15,
+    (consoleState.manualBlinderHold ? 0.65 : 0) +
+      (consoleState.manualStrobeHold ? 0.55 : 0) +
+      (consoleState.laserOverdriveHold ? 0.5 : 0) +
+      (flameActive ? 0.45 : 0) +
+      (consoleState.cryoBurst ? 0.35 : 0)
+  );
+  SHARED_CROWD_ANIM_UNIFORMS.uCrowdEnergy.value =
+    0.34 + Math.min(0.65, consoleState.masterDimmer * 0.42 + beatEnergy * 0.52);
+  SHARED_CROWD_ANIM_UNIFORMS.uCrowdDropBoost.value = dropBoost;
+
   _rimCol.copy(primaryColor).lerp(secondaryColor, 0.42);
   if (flameActive) {
     _rimCol.lerp(_flameRimCol, 0.68);
@@ -522,16 +756,21 @@ export function updateSharedCrowdRimLight(
     (ledActive + laserActive + moverActive + blinderBoost + overdriveBoost + flameBoost) *
     consoleState.masterDimmer *
     strobeGate *
-    0.85;
+    0.92;
 
   // Smartphones recording the show emit crisp camera-screen glow
   const phoneDim = Math.min(1.0, Math.max(0.15, consoleState.masterDimmer));
   SHARED_CROWD_PHONE_MAT.emissive.copy(_phoneActiveCol);
-  SHARED_CROWD_PHONE_MAT.emissiveIntensity = 1.55 * phoneDim;
+  SHARED_CROWD_PHONE_MAT.emissiveIntensity = 1.65 * phoneDim;
 
   // LED Festival Wristbands pulse along with show color & master dimmer
   SHARED_CROWD_WRISTBAND_MAT.emissive.copy(_rimCol);
-  SHARED_CROWD_WRISTBAND_MAT.emissiveIntensity = (0.85 + 0.65 * Math.abs(Math.sin(wallNow * 6.2))) * phoneDim;
+  SHARED_CROWD_WRISTBAND_MAT.emissiveIntensity =
+    (0.9 + 0.7 * Math.abs(Math.sin(wallNow * 6.2))) * phoneDim;
+
+  // Reflective strips on security pit vests glint under stage lighting
+  SHARED_GUARD_REFLECTIVE_MAT.emissive.copy(_rimCol).lerp(_phoneActiveCol, 0.45);
+  SHARED_GUARD_REFLECTIVE_MAT.emissiveIntensity = (0.35 + 0.75 * consoleState.masterDimmer) * strobeGate;
 }
 
 export function updateSharedHardwareLeds(consoleState: ConsoleState) {

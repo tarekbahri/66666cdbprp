@@ -26,7 +26,6 @@ import {
   getPitchFlipAngles,
   isAnyLedWallType,
   isBonusProModel,
-  isCalibratableType,
   isControlSystemType,
   isExpandedLightingFxType,
   isExpandedStageDeckType,
@@ -45,14 +44,12 @@ import {
   type BlockType,
   type CameraPresetId,
   type ConsoleState,
-  type DmxGroupId,
   type LedWallConfig,
   type PitchFlipMode,
   type StageBlockConfig,
   type TrussConfig,
   type VoxelBlock,
 } from '../types/stage';
-import { resolveEffectiveCalibration } from './calibration';
 import { buildStageEnvironment } from './stageEnvironment';
 import { resolveSceneLightingConfig } from './studioEnvironment';
 import { solveMagneticSnap } from './magneticSnap';
@@ -95,6 +92,7 @@ import { isExpandedMoverFixture } from './lightingFxExpansion';
 import {
   HAZE_SCATTER_FACTOR,
   evaluateDoubleTap,
+  isRfxConfigurableType,
   type DoubleTapTrackerState,
 } from './fxSetupHelpers';
 import {
@@ -167,7 +165,6 @@ interface StageCanvasProps {
   selectMode: boolean;
   selectedBlockIds: string[];
   selectedFxBlockId?: string | null;
-  activeFxChannel?: DmxGroupId | null;
   consoleState: ConsoleState;
   liveConsoleRef?: React.MutableRefObject<ConsoleState>;
   cameraPresetRequest: { id: CameraPresetId; seq: number } | null;
@@ -204,6 +201,10 @@ interface StageCanvasProps {
   graphicsQuality?: GraphicsQualityTier;
   customLogoVersion?: number;
   canvasHandleRef?: React.MutableRefObject<StageCanvasHandle | null>;
+  anchorBlockId?: string | null;
+  anchorContainerRef?: React.RefObject<HTMLDivElement | null>;
+  rfxEditingActive?: boolean;
+  onSelectAnchorBlock?: (id: string | null) => void;
 }
 
 export interface RemoteCursorHoverInfo {
@@ -228,6 +229,8 @@ export interface StageCanvasHandle {
 
 const _camTargetPos = new THREE.Vector3();
 const _camTargetLook = new THREE.Vector3();
+const _anchorWorldPos = new THREE.Vector3();
+const _anchorNdcPos = new THREE.Vector3();
 const _laserPrimary = new THREE.Color();
 const _laserSecondary = new THREE.Color();
 const _lightPrimary = new THREE.Color();
@@ -420,23 +423,10 @@ type HighlightKind =
   | 'eraser'
   | 'select_hover'
   | 'selected'
-  | 'fx_idle_outline'
   | 'fx_hover'
-  | 'fx_selected'
-  | 'fx_channel';
+  | 'fx_selected';
 
-const FX_CHANNEL_COLORS: Record<DmxGroupId, number> = {
-  A: 0x22d3ee,
-  B: 0xfbbf24,
-  C: 0x34d399,
-  D: 0xe879f9,
-};
-
-function applyInstanceHighlight(
-  inst: VoxelBlockInstance,
-  kind: HighlightKind,
-  channelColor?: number
-) {
+function applyInstanceHighlight(inst: VoxelBlockInstance, kind: HighlightKind) {
   const wireMat = inst.highlightWire.material as THREE.LineBasicMaterial;
   const hitMat = inst.hitBox.material as THREE.MeshBasicMaterial;
 
@@ -481,21 +471,6 @@ function applyInstanceHighlight(
     hitMat.opacity = 0.09;
     hitMat.depthWrite = false;
     hitMat.visible = true;
-  } else if (kind === 'fx_channel') {
-    const col = channelColor ?? 0x22d3ee;
-    wireMat.color.setHex(col);
-    wireMat.opacity = 0.95;
-    inst.highlightWire.visible = true;
-    hitMat.color.setHex(col);
-    hitMat.transparent = true;
-    hitMat.opacity = 0.08;
-    hitMat.depthWrite = false;
-    hitMat.visible = true;
-  } else if (kind === 'fx_idle_outline') {
-    wireMat.color.setHex(0x38bdf8);
-    wireMat.opacity = 0.24;
-    inst.highlightWire.visible = true;
-    hitMat.visible = false;
   } else {
     wireMat.opacity = 0.95;
     inst.highlightWire.visible = false;
@@ -540,7 +515,6 @@ export const StageCanvas: React.FC<StageCanvasProps> = ({
   selectMode,
   selectedBlockIds,
   selectedFxBlockId = null,
-  activeFxChannel = null,
   consoleState,
   liveConsoleRef,
   cameraPresetRequest,
@@ -569,6 +543,10 @@ export const StageCanvas: React.FC<StageCanvasProps> = ({
   graphicsQuality = 'medium',
   customLogoVersion = 0,
   canvasHandleRef,
+  anchorBlockId = null,
+  anchorContainerRef,
+  rfxEditingActive = false,
+  onSelectAnchorBlock,
 }) => {
   const { language } = useI18n();
   const mountRef = useRef<HTMLDivElement | null>(null);
@@ -597,7 +575,6 @@ export const StageCanvas: React.FC<StageCanvasProps> = ({
   const selectedIdSetRef = useRef<Set<string>>(new Set(selectedBlockIds));
   const selectedBlockIdsRef = useRef<string[]>(selectedBlockIds);
   const selectedFxIdRef = useRef<string | null>(selectedFxBlockId);
-  const activeFxChannelRef = useRef<DmxGroupId | null>(activeFxChannel);
   const pausedRef = useRef(paused);
   const displayPureRef = useRef(displayPureMode);
   const displayAllowBuilderRef = useRef(displayAllowBuilderScene);
@@ -611,6 +588,9 @@ export const StageCanvas: React.FC<StageCanvasProps> = ({
   const gfxQualityRef = useRef<GraphicsQualityTier>(graphicsQuality);
   const customLogoVersionRef = useRef<number>(customLogoVersion);
   const canvasHandlePropRef = useRef(canvasHandleRef);
+  const anchorBlockIdRef = useRef<string | null>(anchorBlockId);
+  const anchorContainerPropRef = useRef(anchorContainerRef);
+  const rfxEditingActiveRef = useRef<boolean>(Boolean(rfxEditingActive));
   const consoleRef = useRef(consoleState);
   const liveConsolePropRef = useRef(liveConsoleRef);
   const audioEngineRef = useRef(audioEngine);
@@ -620,6 +600,7 @@ export const StageCanvas: React.FC<StageCanvasProps> = ({
     onDeleteBlock,
     onToggleSelectBlock,
     onSelectFxBlock,
+    onSelectAnchorBlock,
     onCanvasDoubleTap,
     onAudioMetricsFrame,
     onAutoDjDrop,
@@ -645,7 +626,6 @@ export const StageCanvas: React.FC<StageCanvasProps> = ({
   selectedIdSetRef.current = new Set(selectedBlockIds);
   selectedBlockIdsRef.current = selectedBlockIds;
   selectedFxIdRef.current = selectedFxBlockId;
-  activeFxChannelRef.current = activeFxChannel;
   pausedRef.current = paused;
   displayPureRef.current = displayPureMode;
   displayAllowBuilderRef.current = displayAllowBuilderScene;
@@ -659,6 +639,9 @@ export const StageCanvas: React.FC<StageCanvasProps> = ({
   gfxQualityRef.current = graphicsQuality;
   customLogoVersionRef.current = customLogoVersion;
   canvasHandlePropRef.current = canvasHandleRef;
+  anchorBlockIdRef.current = anchorBlockId;
+  anchorContainerPropRef.current = anchorContainerRef;
+  rfxEditingActiveRef.current = Boolean(rfxEditingActive);
   consoleRef.current = consoleState;
   liveConsolePropRef.current = liveConsoleRef;
   audioEngineRef.current = audioEngine;
@@ -668,6 +651,7 @@ export const StageCanvas: React.FC<StageCanvasProps> = ({
     onDeleteBlock,
     onToggleSelectBlock,
     onSelectFxBlock,
+    onSelectAnchorBlock,
     onCanvasDoubleTap,
     onAudioMetricsFrame,
     onAutoDjDrop,
@@ -702,6 +686,7 @@ export const StageCanvas: React.FC<StageCanvasProps> = ({
       pos: preset.position,
       target: preset.target,
     };
+    wakeDemandFnRef.current?.();
   }, [cameraPresetRequest]);
 
   useEffect(() => {
@@ -747,22 +732,26 @@ export const StageCanvas: React.FC<StageCanvasProps> = ({
   const syncVisualsFnRef = useRef<(() => void) | null>(null);
   const remapLedUvsFnRef = useRef<(() => void) | null>(null);
   const syncGhostShapeFnRef = useRef<(() => void) | null>(null);
+  const syncAnchorOverlayFnRef = useRef<(() => void) | null>(null);
   const resumeLoopFnRef = useRef<(() => void) | null>(null);
   const wakeDemandFnRef = useRef<(() => void) | null>(null);
   const resizeFnRef = useRef<(() => void) | null>(null);
 
   useEffect(() => {
     syncBlocksFnRef.current?.();
+    syncAnchorOverlayFnRef.current?.();
     wakeDemandFnRef.current?.();
   }, [blocks, layerVisibility]);
 
   useEffect(() => {
     syncVisualsFnRef.current?.();
+    syncAnchorOverlayFnRef.current?.();
     wakeDemandFnRef.current?.();
   }, [layerLocks, gizmoEnabled, gizmoMode, graphicsQuality, customLogoVersion]);
 
   useEffect(() => {
     syncVisualsFnRef.current?.();
+    syncAnchorOverlayFnRef.current?.();
     wakeDemandFnRef.current?.();
   }, [
     mode,
@@ -770,7 +759,9 @@ export const StageCanvas: React.FC<StageCanvasProps> = ({
     selectMode,
     selectedBlockIds,
     selectedFxBlockId,
-    activeFxChannel,
+    anchorBlockId,
+    rfxEditingActive,
+    consoleState.calibrationPreview,
     consoleState.modelCalibrations,
     consoleState.laserSafetyEnabled,
     consoleState.laserSafetyHeight,
@@ -1377,31 +1368,24 @@ export const StageCanvas: React.FC<StageCanvasProps> = ({
     const syncSelectionAndModeVisuals = () => {
       const effectiveDisplayPure = Boolean(displayPureRef.current && !displayAllowBuilderRef.current);
       const inBuilder = modeRef.current === 'builder' && !effectiveDisplayPure;
-      const inFxSetup = modeRef.current === 'fx_setup' && !effectiveDisplayPure;
       const selectedSet = selectedIdSetRef.current;
       const fxSelectedId = selectedFxIdRef.current;
-      const activeChannel = activeFxChannelRef.current;
+      const anchorId = anchorBlockIdRef.current;
+      const rfxActive = rfxEditingActiveRef.current;
 
       for (const [id, inst] of blockMap.entries()) {
-        if (inBuilder && selectedSet.has(id)) {
-          applyInstanceHighlight(inst, 'selected');
-        } else if (inFxSetup && fxSelectedId === id) {
+        if (inBuilder && rfxActive && fxSelectedId === id) {
           applyInstanceHighlight(inst, 'fx_selected');
-        } else if (inFxSetup && isCalibratableType(inst.data.type)) {
-          if (activeChannel) {
-            const cal = resolveEffectiveCalibration(inst.data, consoleRef.current);
-            if (cal.dmxGroup === activeChannel) {
-              applyInstanceHighlight(inst, 'fx_channel', FX_CHANNEL_COLORS[cal.dmxGroup]);
-              continue;
-            }
-          }
-          applyInstanceHighlight(inst, 'fx_idle_outline');
+        } else if (inBuilder && selectedSet.has(id)) {
+          applyInstanceHighlight(inst, 'selected');
+        } else if (inBuilder && anchorId === id) {
+          applyInstanceHighlight(inst, 'fx_hover');
         } else {
           applyInstanceHighlight(inst, 'none');
         }
       }
 
-      stageEnv.setGridVisible(inBuilder || inFxSetup);
+      stageEnv.setGridVisible(inBuilder);
       if (!inBuilder || eraserModeRef.current || selectModeRef.current) {
         ghost.group.visible = false;
         ghostHasTarget = false;
@@ -1615,12 +1599,49 @@ export const StageCanvas: React.FC<StageCanvasProps> = ({
       }
     };
 
+    const syncAnchorOverlay = () => {
+      const anchorEl = anchorContainerPropRef.current?.current ?? null;
+      if (!anchorEl) return;
+      const effectiveDisplayPureAnchor = Boolean(
+        displayPureRef.current && !displayAllowBuilderRef.current
+      );
+      const targetId =
+        modeRef.current === 'builder' && !effectiveDisplayPureAnchor
+          ? anchorBlockIdRef.current
+          : null;
+      const anchorInst = targetId ? blockMap.get(targetId) : undefined;
+      if (anchorInst && anchorInst.root.visible) {
+        const vw = container?.clientWidth || renderer.domElement.clientWidth || window.innerWidth;
+        const vh = container?.clientHeight || renderer.domElement.clientHeight || window.innerHeight;
+        _anchorWorldPos.set(
+          anchorInst.root.position.x + Math.min(1.8, Math.max(0.35, anchorInst.boxW * 0.35)),
+          anchorInst.root.position.y + Math.min(4.6, anchorInst.boxH + 0.55),
+          anchorInst.root.position.z
+        );
+        camera.updateMatrixWorld();
+        _anchorNdcPos.copy(_anchorWorldPos).project(camera);
+        if (_anchorNdcPos.z >= -1 && _anchorNdcPos.z <= 1) {
+          const rawPx = (_anchorNdcPos.x * 0.5 + 0.5) * vw;
+          const rawPy = (-_anchorNdcPos.y * 0.5 + 0.5) * vh;
+          const px = Math.round(Math.max(12, Math.min(vw - 210, rawPx)));
+          const py = Math.round(Math.max(98, Math.min(vh - 96, rawPy)));
+          if (anchorEl.style.display !== 'flex') anchorEl.style.display = 'flex';
+          anchorEl.style.transform = `translate3d(${px}px, ${py}px, 0) translateY(-100%)`;
+        } else if (anchorEl.style.display !== 'none') {
+          anchorEl.style.display = 'none';
+        }
+      } else if (anchorEl.style.display !== 'none') {
+        anchorEl.style.display = 'none';
+      }
+    };
+
     syncBlocksFnRef.current = syncBlocks;
     syncVisualsFnRef.current = syncSelectionAndModeVisuals;
     remapLedUvsFnRef.current = () => {
       remapLedWallGroupUvs(blockMap.values(), ledCfgRef.current.mappingMode ?? 'unified');
     };
     syncGhostShapeFnRef.current = syncGhostShape;
+    syncAnchorOverlayFnRef.current = syncAnchorOverlay;
     syncBlocks();
 
     const raycaster = new THREE.Raycaster();
@@ -1947,25 +1968,17 @@ export const StageCanvas: React.FC<StageCanvasProps> = ({
       if (!inst) return;
       const isBuilderSel = modeRef.current === 'builder' && selectedIdSetRef.current.has(id);
       const effectiveDisplayPure = Boolean(displayPureRef.current && !displayAllowBuilderRef.current);
-      if (isBuilderSel) {
-        applyInstanceHighlight(inst, 'selected');
-        return;
-      }
-      if (modeRef.current === 'fx_setup' && !effectiveDisplayPure) {
-        if (selectedFxIdRef.current === id) {
+      if (modeRef.current === 'builder' && !effectiveDisplayPure) {
+        if (rfxEditingActiveRef.current && selectedFxIdRef.current === id) {
           applyInstanceHighlight(inst, 'fx_selected');
           return;
         }
-        if (isCalibratableType(inst.data.type)) {
-          const activeChannel = activeFxChannelRef.current;
-          if (activeChannel) {
-            const cal = resolveEffectiveCalibration(inst.data, consoleRef.current);
-            if (cal.dmxGroup === activeChannel) {
-              applyInstanceHighlight(inst, 'fx_channel', FX_CHANNEL_COLORS[cal.dmxGroup]);
-              return;
-            }
-          }
-          applyInstanceHighlight(inst, 'fx_idle_outline');
+        if (isBuilderSel) {
+          applyInstanceHighlight(inst, 'selected');
+          return;
+        }
+        if (anchorBlockIdRef.current === id) {
+          applyInstanceHighlight(inst, 'fx_hover');
           return;
         }
       }
@@ -1985,30 +1998,6 @@ export const StageCanvas: React.FC<StageCanvasProps> = ({
         ghost.group.visible = false;
         return null;
       }
-      if (modeRef.current === 'fx_setup' && !effectiveDisplayPure) {
-        ghost.group.visible = false;
-        updatePointer(clientX, clientY);
-        raycaster.setFromCamera(_pointer, camera);
-        const hits = raycaster.intersectObjects(hitBoxesCache, false);
-        const rawHitId = hits.length > 0 ? (hits[0].object.userData.blockId as string) : null;
-        const hitInst = rawHitId ? blockMap.get(rawHitId) : null;
-        const validFxId = hitInst && isCalibratableType(hitInst.data.type) ? rawHitId : null;
-
-        if (hoveredBlockId !== validFxId) {
-          if (hoveredBlockId) restoreBlockHighlight(hoveredBlockId);
-          hoveredBlockId = validFxId;
-          if (hoveredBlockId) {
-            const inst = blockMap.get(hoveredBlockId);
-            if (inst) {
-              const isSelected = selectedFxIdRef.current === hoveredBlockId;
-              applyInstanceHighlight(inst, isSelected ? 'fx_selected' : 'fx_hover');
-            }
-          }
-        }
-        renderer.domElement.style.cursor = validFxId ? 'pointer' : 'grab';
-        return { hitBlockId: validFxId, coords: null, snapLocked: false };
-      }
-
       if (modeRef.current !== 'builder' || effectiveDisplayPure) {
         ghost.group.visible = false;
         if (hoveredBlockId) {
@@ -2108,22 +2097,6 @@ export const StageCanvas: React.FC<StageCanvasProps> = ({
       if (rect.width <= 0 || rect.height <= 0) return;
       const clientX = rect.left + Math.max(0, Math.min(1, nx)) * rect.width;
       const clientY = rect.top + Math.max(0, Math.min(1, ny)) * rect.height;
-
-      if (modeRef.current === 'fx_setup') {
-        updatePointer(clientX, clientY);
-        raycaster.setFromCamera(_pointer, camera);
-        const hits = raycaster.intersectObjects(hitBoxesCache, false);
-        const rawHitId = hits.length > 0 ? (hits[0].object.userData.blockId as string) : null;
-        const hitInst = rawHitId ? blockMap.get(rawHitId) : null;
-        if (button === 'right') {
-          callbacksRef.current.onSelectFxBlock?.(null);
-        } else if (hitInst && isCalibratableType(hitInst.data.type)) {
-          callbacksRef.current.onSelectFxBlock?.(rawHitId);
-        } else {
-          callbacksRef.current.onSelectFxBlock?.(null);
-        }
-        return;
-      }
 
       if (modeRef.current !== 'builder' || isGizmoDragging) return;
       const { hitBlockId, placePos, placeRot } = resolveVoxelTarget(clientX, clientY);
@@ -2231,21 +2204,7 @@ export const StageCanvas: React.FC<StageCanvasProps> = ({
 
       const moveDist = Math.hypot(e.clientX - pointerDownState.x, e.clientY - pointerDownState.y);
       const duration = performance.now() - pointerDownState.time;
-      if (moveDist >= 8 || duration >= 250) return;
-
-      if (modeRef.current === 'fx_setup') {
-        updatePointer(e.clientX, e.clientY);
-        raycaster.setFromCamera(_pointer, camera);
-        const hits = raycaster.intersectObjects(hitBoxesCache, false);
-        const rawHitId = hits.length > 0 ? (hits[0].object.userData.blockId as string) : null;
-        const hitInst = rawHitId ? blockMap.get(rawHitId) : null;
-        if (hitInst && isCalibratableType(hitInst.data.type)) {
-          callbacksRef.current.onSelectFxBlock?.(rawHitId);
-        } else {
-          callbacksRef.current.onSelectFxBlock?.(null);
-        }
-        return;
-      }
+      if (moveDist >= 10 || duration >= 600) return;
 
       if (modeRef.current !== 'builder' || isGizmoDragging) return;
 
@@ -2267,8 +2226,19 @@ export const StageCanvas: React.FC<StageCanvasProps> = ({
       if (selectModeRef.current) {
         if (hitBlockId && !isHitLocked) {
           callbacksRef.current.onToggleSelectBlock(hitBlockId);
+        } else if (!hitBlockId) {
+          callbacksRef.current.onSelectAnchorBlock?.(null);
         }
         return;
+      }
+
+      if (rfxEditingActiveRef.current && hitBlockId && !isHitLocked) {
+        const hitInst = blockMap.get(hitBlockId);
+        if (hitInst && isRfxConfigurableType(hitInst.data.type)) {
+          callbacksRef.current.onSelectAnchorBlock?.(hitBlockId);
+          callbacksRef.current.onSelectFxBlock?.(hitBlockId);
+          return;
+        }
       }
 
       if (placePos) {
@@ -2280,6 +2250,8 @@ export const StageCanvas: React.FC<StageCanvasProps> = ({
           placeRot[1],
           placeRot[2]
         );
+      } else if (hitBlockId && !isHitLocked) {
+        callbacksRef.current.onSelectAnchorBlock?.(hitBlockId);
       }
     };
 
@@ -2565,10 +2537,8 @@ export const StageCanvas: React.FC<StageCanvasProps> = ({
       const elapsed = showTime;
       const wallNow = performance.now() * 0.001;
 
-      // Live Calibration Beam Preview while inside 2. FX SETUP (local & synced to Stage Display)
-      const inFxPreview =
-        ((!displayPureRef.current || displayAllowBuilderRef.current) && modeRef.current === 'fx_setup') ||
-        Boolean(cState.calibrationPreview);
+      // Live Calibration Beam Preview while editing RFX window
+      const inFxPreview = Boolean(cState.calibrationPreview);
       const activeOutput = (cState.masterPower || inFxPreview) && !cState.momentaryBlackoutHold;
       Object.assign(effectiveConsoleState, cState);
       if (inFxPreview && !cState.masterPower) {
@@ -2614,7 +2584,6 @@ export const StageCanvas: React.FC<StageCanvasProps> = ({
         skyMood: targetSky,
         builderFloorMode: cState.builderFloorMode ?? 'cad_grid',
       });
-      const inFxSetupMode = lightingCfg.isFxSetup;
 
       if (
         appliedDaylightStudio !== lightingCfg.isDaylightStudio ||
@@ -2672,9 +2641,14 @@ export const StageCanvas: React.FC<StageCanvasProps> = ({
       stageShadowKey.intensity = lightingCfg.shadowKeyIntensity;
 
       scene.environmentIntensity = lightingCfg.environmentIntensity;
+      renderer.toneMappingExposure = lightingCfg.isDaylightStudio ? 0.98 : 1.15;
 
-      // Update Audience Laser Safety Horizon plane in Config FX & Rig mode
-      safetyHorizonGroup.visible = inFxSetupMode && Boolean(cState.laserSafetyEnabled);
+      // Update Audience Laser Safety Horizon plane while RFX / Calibration Preview is open
+      const showSafetyHorizon =
+        modeRef.current === 'builder' &&
+        Boolean(cState.calibrationPreview) &&
+        Boolean(cState.laserSafetyEnabled);
+      safetyHorizonGroup.visible = showSafetyHorizon;
       if (safetyHorizonGroup.visible) {
         safetyHorizonGroup.position.y = Math.max(0.5, Math.min(5.0, cState.laserSafetyHeight ?? 1.8));
       }
@@ -2717,7 +2691,7 @@ export const StageCanvas: React.FC<StageCanvasProps> = ({
         }
       }
 
-      skyAmbientHemi.intensity = lightingCfg.isDaylightStudio ? 0.35 : lightingCfg.hemiIntensity;
+      skyAmbientHemi.intensity = lightingCfg.isDaylightStudio ? 0 : lightingCfg.hemiIntensity;
       stageEnv.update(elapsed);
 
       const canCinemaOrbit = Boolean(cState.cinemaOrbit);
@@ -3629,6 +3603,9 @@ export const StageCanvas: React.FC<StageCanvasProps> = ({
         renderer.render(scene, camera);
       }
 
+      // Project active Builder block 3D position -> 2D floating (RFX) & +*| action bar
+      syncAnchorOverlay();
+
       // Handle queued HUD-free HD / 4K PNG snapshot immediately after render
       if (pendingSnapshot) {
         const req = pendingSnapshot;
@@ -3733,6 +3710,7 @@ export const StageCanvas: React.FC<StageCanvasProps> = ({
       resizeObserver.disconnect();
       resizeFnRef.current = null;
       syncVisualsFnRef.current = null;
+      syncAnchorOverlayFnRef.current = null;
       window.removeEventListener('resize', handleResize);
       window.removeEventListener('orientationchange', handleOrientationResize);
       document.removeEventListener('fullscreenchange', handleOrientationResize);

@@ -23,7 +23,8 @@ import {
   Square,
   Usb,
   Video,
-  Wrench,
+  Volume2,
+  VolumeX,
   X,
   Zap,
 } from 'lucide-react';
@@ -56,6 +57,10 @@ interface TopBarProps {
   ambientVolume: number;
   onToggleAmbientMusic: () => void;
   onChangeAmbientVolume: (vol: number) => void;
+  crowdSfxEnabled?: boolean;
+  crowdSfxVolume?: number;
+  onToggleCrowdSfx?: () => void;
+  onChangeCrowdSfxVolume?: (vol: number) => void;
   onOpenHome: () => void;
   onOpenSettings: () => void;
   // Pro Suite Tools
@@ -99,6 +104,10 @@ export const TopBar: React.FC<TopBarProps> = ({
   ambientVolume,
   onToggleAmbientMusic,
   onChangeAmbientVolume,
+  crowdSfxEnabled = true,
+  crowdSfxVolume = 0.45,
+  onToggleCrowdSfx,
+  onChangeCrowdSfxVolume,
   onOpenHome,
   onOpenSettings,
   onOpenTimeline,
@@ -257,7 +266,7 @@ export const TopBar: React.FC<TopBarProps> = ({
               <span className="px-1 text-[10px] font-semibold uppercase tracking-wider text-slate-400">
                 Mode
               </span>
-              <div className="grid grid-cols-3 gap-1">
+              <div className="grid grid-cols-2 gap-1.5">
                 <button
                   type="button"
                   role="menuitemradio"
@@ -266,31 +275,14 @@ export const TopBar: React.FC<TopBarProps> = ({
                     onChangeMode('builder');
                     setMenuOpen(false);
                   }}
-                  className={`px-1 py-1.5 rounded-lg border text-[10.5px] font-semibold flex items-center justify-center gap-1 cursor-pointer transition-colors ${
+                  className={`px-2 py-1.5 rounded-lg border text-[11px] font-semibold flex items-center justify-center gap-1.5 cursor-pointer transition-colors ${
                     mode === 'builder'
                       ? 'bg-sky-50 border-sky-400 text-sky-900'
                       : 'bg-slate-50 border-slate-200 text-slate-700 hover:bg-slate-100'
                   }`}
                 >
-                  <Hammer className="w-3 h-3 shrink-0 text-sky-600" />
+                  <Hammer className="w-3.5 h-3.5 shrink-0 text-sky-600" />
                   <span className="truncate">{t.navBuilder}</span>
-                </button>
-                <button
-                  type="button"
-                  role="menuitemradio"
-                  aria-checked={mode === 'fx_setup'}
-                  onClick={() => {
-                    onChangeMode('fx_setup');
-                    setMenuOpen(false);
-                  }}
-                  className={`px-1 py-1.5 rounded-lg border text-[10.5px] font-semibold flex items-center justify-center gap-1 cursor-pointer transition-colors ${
-                    mode === 'fx_setup'
-                      ? 'bg-violet-50 border-violet-400 text-violet-900'
-                      : 'bg-slate-50 border-slate-200 text-slate-700 hover:bg-slate-100'
-                  }`}
-                >
-                  <Wrench className="w-3 h-3 shrink-0 text-violet-600" />
-                  <span className="truncate">{t.navFxSetup}</span>
                 </button>
                 <button
                   type="button"
@@ -300,13 +292,13 @@ export const TopBar: React.FC<TopBarProps> = ({
                     onChangeMode('console');
                     setMenuOpen(false);
                   }}
-                  className={`px-1 py-1.5 rounded-lg border text-[10.5px] font-semibold flex items-center justify-center gap-1 cursor-pointer transition-colors ${
+                  className={`px-2 py-1.5 rounded-lg border text-[11px] font-semibold flex items-center justify-center gap-1.5 cursor-pointer transition-colors ${
                     mode === 'console'
                       ? 'bg-amber-50 border-amber-400 text-amber-900'
                       : 'bg-slate-50 border-slate-200 text-slate-700 hover:bg-slate-100'
                   }`}
                 >
-                  <Sliders className="w-3 h-3 shrink-0 text-amber-600" />
+                  <Sliders className="w-3.5 h-3.5 shrink-0 text-amber-600" />
                   <span className="truncate">{t.navLiveConsole}</span>
                 </button>
               </div>
@@ -428,6 +420,42 @@ export const TopBar: React.FC<TopBarProps> = ({
                     onChange={(e) => onChangeAmbientVolume(Number(e.target.value))}
                     className="flex-1 h-1.5 accent-sky-600 cursor-pointer"
                   />
+                </div>
+              )}
+
+              {onToggleCrowdSfx && onChangeCrowdSfxVolume && (
+                <div className="px-2 py-1.5 rounded-lg bg-slate-50 border border-slate-200 flex items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={onToggleCrowdSfx}
+                    aria-pressed={crowdSfxEnabled}
+                    aria-label="Crowd SFX"
+                    className={`px-2 py-1 rounded-md border text-[10.5px] font-semibold flex items-center gap-1 cursor-pointer shrink-0 ${
+                      crowdSfxEnabled
+                        ? 'bg-emerald-600 border-emerald-700 text-white'
+                        : 'bg-white border-slate-300 text-slate-600'
+                    }`}
+                  >
+                    {crowdSfxEnabled ? (
+                      <Volume2 className="w-3 h-3 shrink-0" />
+                    ) : (
+                      <VolumeX className="w-3 h-3 shrink-0" />
+                    )}
+                    <span>Crowd SFX</span>
+                  </button>
+                  <input
+                    type="range"
+                    aria-label="Crowd SFX Volume"
+                    min={0}
+                    max={1}
+                    step={0.05}
+                    value={crowdSfxEnabled ? crowdSfxVolume : 0}
+                    onChange={(e) => onChangeCrowdSfxVolume(Number(e.target.value))}
+                    className="flex-1 h-1.5 accent-emerald-600 cursor-pointer"
+                  />
+                  <span className="font-mono-tabular text-[10px] font-bold text-slate-600 w-7 text-right shrink-0">
+                    {Math.round((crowdSfxEnabled ? crowdSfxVolume : 0) * 100)}%
+                  </span>
                 </div>
               )}
             </div>

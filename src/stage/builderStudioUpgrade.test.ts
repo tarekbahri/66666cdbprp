@@ -19,7 +19,10 @@ import {
   SHARED_LASER_HAZARD_MAT,
   SHARED_OPTICAL_GLASS_MAT,
 } from './sharedMaterials.ts';
-import { buildStageEnvironment } from './stageEnvironment.ts';
+import {
+  buildStageEnvironment,
+  resolveFloorSurfaceProperties,
+} from './stageEnvironment.ts';
 import { getOrBuildBatchedTemplate } from './mergedTemplates.ts';
 import { buildBonusProModelInstance } from './proBonusExpansion.ts';
 import {
@@ -56,8 +59,9 @@ test('resolveSceneLightingConfig enables bright daylight CAD studio strictly in 
   assert.equal(builderCfg.lightingMode, 'studio_daylight');
   assert.equal(builderCfg.isDaylightStudio, true);
   assert.equal(builderCfg.bgHex, STUDIO_DAYLIGHT_BG_HEX);
-  assert.ok(builderCfg.hemiIntensity >= 1.2);
-  assert.ok(builderCfg.shadowKeyIntensity >= 1.5);
+  assert.ok(builderCfg.hemiIntensity >= 0.6 && builderCfg.hemiIntensity <= 0.9);
+  assert.ok(builderCfg.keyIntensity <= 0.4);
+  assert.ok(builderCfg.shadowKeyIntensity >= 0.7 && builderCfg.shadowKeyIntensity <= 1.0);
   assert.equal(builderCfg.allowStudioShadows, true);
 
   const builderPowered = resolveSceneLightingConfig({
@@ -71,8 +75,8 @@ test('resolveSceneLightingConfig enables bright daylight CAD studio strictly in 
   });
   assert.equal(builderPowered.isDaylightStudio, true);
 
-  const fxCfg = resolveSceneLightingConfig({
-    mode: 'fx_setup',
+  const workLightLiveCfg = resolveSceneLightingConfig({
+    mode: 'console',
     displayPureMode: false,
     masterPower: false,
     workLightEnabled: true,
@@ -80,9 +84,10 @@ test('resolveSceneLightingConfig enables bright daylight CAD studio strictly in 
     floorPreset: 'arena_marley',
     skyMood: 'night',
   });
-  assert.equal(fxCfg.lightingMode, 'fx_setup_night');
-  assert.equal(fxCfg.isDaylightStudio, false);
-  assert.notEqual(fxCfg.bgHex, STUDIO_DAYLIGHT_BG_HEX);
+  assert.equal(workLightLiveCfg.lightingMode, 'live_night');
+  assert.equal(workLightLiveCfg.isWorkLightActive, true);
+  assert.equal(workLightLiveCfg.isDaylightStudio, false);
+  assert.notEqual(workLightLiveCfg.bgHex, STUDIO_DAYLIGHT_BG_HEX);
 
   const liveCfg = resolveSceneLightingConfig({
     mode: 'console',
@@ -548,8 +553,8 @@ test('Stage Lab upgrades: stage_lab_sunset lighting, stage_lab_arena preset, cri
   });
   assert.ok(wedgeTmpl && wedgeTmpl.layers.length >= 4, 'monitor_wedge must include crimson body, grille, trim, and copper jumper cable');
 
-  const fxSunsetCfg = resolveSceneLightingConfig({
-    mode: 'fx_setup',
+  const sunsetBuilderCfg = resolveSceneLightingConfig({
+    mode: 'builder',
     displayPureMode: false,
     masterPower: false,
     workLightEnabled: true,
@@ -557,9 +562,9 @@ test('Stage Lab upgrades: stage_lab_sunset lighting, stage_lab_arena preset, cri
     floorPreset: 'parking_tarmac',
     skyMood: 'stage_lab_sunset',
   });
-  assert.equal(fxSunsetCfg.bgHex, 0xc2410c);
-  assert.equal(fxSunsetCfg.keyColorHex, 0xfff3e0);
-  assert.ok(fxSunsetCfg.environmentIntensity >= 0.65);
+  assert.equal(sunsetBuilderCfg.bgHex, 0xc2410c);
+  assert.equal(sunsetBuilderCfg.keyColorHex, 0xfff3e0);
+  assert.ok(sunsetBuilderCfg.environmentIntensity >= 0.65);
 
   const glowTex = new THREE.DataTexture(new Uint8Array([255, 255, 255, 255]), 1, 1);
   for (const type of [
@@ -598,6 +603,23 @@ test('Stage Lab upgrades: stage_lab_sunset lighting, stage_lab_arena preset, cri
       `${meta.id} should include structural ballast counterweight`
     );
   }
+
+  for (const preset of ARENA_FLOOR_PRESETS) {
+    const builderSurface = resolveFloorSurfaceProperties(preset, true);
+    assert.equal(builderSurface.roughness, 1.0, `${preset.id} Builder Mode floor must be fully matte`);
+    assert.equal(builderSurface.metalness, 0.0, `${preset.id} Builder Mode floor must have zero metalness`);
+    assert.equal(builderSurface.envMapIntensity, 0.0, `${preset.id} Builder Mode floor must have zero IBL reflection`);
+    assert.equal(builderSurface.specularIntensity, 0.0, `${preset.id} Builder Mode floor must have zero specular glare`);
+    assert.equal(builderSurface.useRoughnessMap, false, `${preset.id} Builder Mode floor must bypass glossy roughness maps`);
+
+    const showSurface = resolveFloorSurfaceProperties(preset, false);
+    assert.equal(showSurface.roughness, preset.roughness);
+    assert.equal(showSurface.metalness, preset.metalness);
+    assert.equal(showSurface.envMapIntensity, preset.envMapIntensity);
+    assert.equal(showSurface.specularIntensity, 1.0);
+    assert.equal(showSurface.useRoughnessMap, true);
+  }
 });
+
 
 

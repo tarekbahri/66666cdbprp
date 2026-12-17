@@ -1,6 +1,10 @@
 import type { CinemaPathConfig } from '../stage/cinemaPath';
 
-export type AppMode = 'builder' | 'fx_setup' | 'console';
+export type AppMode = 'builder' | 'console';
+
+export function normalizeAppMode(rawMode: unknown): AppMode {
+  return rawMode === 'console' ? 'console' : 'builder';
+}
 
 export type DmxGroupId = 'A' | 'B' | 'C' | 'D';
 

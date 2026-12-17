@@ -46,6 +46,10 @@ interface AppSettingsDrawerProps {
   onPreviewWelcomeSound: () => void;
   onToggleAmbientMusic: (next: boolean) => void;
   onChangeAmbientVolume: (vol: number) => void;
+  crowdSfxEnabled?: boolean;
+  crowdSfxVolume?: number;
+  onToggleCrowdSfx?: (next: boolean) => void;
+  onChangeCrowdSfxVolume?: (vol: number) => void;
   onToggleAutoDjDrops: (next: boolean) => void;
   onOpenStageSets: () => void;
   onGoToLiveConsole: () => void;
@@ -79,6 +83,10 @@ export const AppSettingsDrawer: React.FC<AppSettingsDrawerProps> = ({
   onPreviewWelcomeSound,
   onToggleAmbientMusic,
   onChangeAmbientVolume,
+  crowdSfxEnabled = true,
+  crowdSfxVolume = 0.45,
+  onToggleCrowdSfx,
+  onChangeCrowdSfxVolume,
   onToggleAutoDjDrops,
   onOpenStageSets,
   onGoToLiveConsole,
@@ -632,6 +640,56 @@ export const AppSettingsDrawer: React.FC<AppSettingsDrawerProps> = ({
                   {t.ambientLiveNote}
                 </p>
               </div>
+
+              {/* Procedural Crowd Noise & Cheering SFX */}
+              {onToggleCrowdSfx && onChangeCrowdSfxVolume && (
+                <div className="p-3.5 rounded-xl bg-slate-50 border border-slate-200 flex flex-col gap-3">
+                  <div className="flex items-start justify-between gap-3">
+                    <div>
+                      <div className="text-xs font-display font-bold text-slate-900 flex items-center gap-1.5">
+                        <Volume2 className="w-3.5 h-3.5 text-emerald-600 shrink-0" />
+                        <span>Crowd SFX</span>
+                      </div>
+                      <p className="mt-1 text-[11px] text-slate-500 leading-relaxed">
+                        Procedural open-air stadium roar, cheering swells & applause bursts on drops, strobes, and pyro.
+                      </p>
+                    </div>
+                    <button
+                      type="button"
+                      role="switch"
+                      aria-checked={crowdSfxEnabled}
+                      aria-label="Crowd SFX"
+                      onClick={() => onToggleCrowdSfx(!crowdSfxEnabled)}
+                      className={`px-3 py-1.5 rounded-lg border text-[11px] font-display font-bold cursor-pointer whitespace-nowrap shrink-0 transition-colors ${
+                        crowdSfxEnabled
+                          ? 'bg-emerald-600 border-emerald-700 text-white'
+                          : 'bg-white border-slate-300 text-slate-600'
+                      }`}
+                    >
+                      {crowdSfxEnabled ? t.on : t.off}
+                    </button>
+                  </div>
+
+                  <div className="flex items-center gap-3">
+                    <span className="text-[11px] text-slate-700 whitespace-nowrap">
+                      Crowd Volume
+                    </span>
+                    <input
+                      type="range"
+                      aria-label="Crowd SFX Volume"
+                      min={0}
+                      max={1}
+                      step={0.05}
+                      value={crowdSfxEnabled ? crowdSfxVolume : 0}
+                      onChange={(e) => onChangeCrowdSfxVolume(Number(e.target.value))}
+                      className="flex-1 h-1.5 accent-emerald-600 cursor-pointer"
+                    />
+                    <span className="font-mono-tabular text-[11px] font-bold text-emerald-700 w-9 text-right">
+                      {Math.round((crowdSfxEnabled ? crowdSfxVolume : 0) * 100)}%
+                    </span>
+                  </div>
+                </div>
+              )}
 
               {/* Auto-DJ Drop Macros Default */}
               <div className="p-3.5 rounded-xl bg-slate-50 border border-slate-200 flex items-start justify-between gap-3">

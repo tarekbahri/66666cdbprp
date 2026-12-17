@@ -185,13 +185,13 @@ function buildMainstageFestival(): TemplateBlockSpec[] {
   b.push({ type: 'haze_machine', gx: -7.0, gy: 1.0, gz: -3.4, rotY: 0 });
   b.push({ type: 'haze_machine', gx: 7.0, gy: 1.0, gz: -3.4, rotY: 0 });
 
-  // Barricade, Crowd Floor & FOH Mix Position
-  for (let x = -9; x <= 9; x++) {
-    b.push({ type: 'mojo_barrier', gx: x, gy: 0, gz: 2.3, rotY: 0 });
+  // Barricade, Security Pit Gap, Crowd Floor & FOH Mix Position
+  for (let x = -11; x <= 11; x++) {
+    b.push({ type: 'mojo_barrier', gx: x, gy: 0, gz: 3.15, rotY: 0 });
   }
-  for (const gx of [-6.5, -2.2, 2.2, 6.5]) {
-    b.push({ type: 'crowd_row', gx, gy: 0, gz: 3.9, rotY: 0 });
-    b.push({ type: 'crowd_large', gx, gy: 0, gz: 7.8, rotY: 0 });
+  for (const gx of [-8.0, -3.5, 3.5, 8.0]) {
+    b.push({ type: 'crowd_row', gx, gy: 0, gz: 4.55, rotY: 0 });
+    b.push({ type: 'crowd_large', gx, gy: 0, gz: 8.3, rotY: 0 });
   }
   b.push({ type: 'foh_booth', gx: 0, gy: 0, gz: 13.5, rotY: 0 });
 
@@ -2303,15 +2303,15 @@ function buildStageLabArena(): TemplateBlockSpec[] {
     b.push({ type: 'subwoofer', gx, gy: 0.96, gz: 1.45, rotY: 0 });
   }
 
-  // 6. Front Barricade Line, Crowd & FOH Control Tower
-  for (let x = -9; x <= 9; x++) {
-    b.push({ type: 'mojo_barrier', gx: x, gy: 0, gz: 3.1, rotY: 0 });
+  // 6. Full-Width Front Barricade Line, Security Pit Gap, Crowd & FOH Control Tower
+  for (let x = -11; x <= 11; x++) {
+    b.push({ type: 'mojo_barrier', gx: x, gy: 0, gz: 3.45, rotY: 0 });
   }
-  for (const gx of [-6, -2, 2, 6]) {
-    b.push({ type: 'crowd_row', gx, gy: 0, gz: 4.7, rotY: 0 });
+  for (const gx of [-8, -3.5, 3.5, 8]) {
+    b.push({ type: 'crowd_row', gx, gy: 0, gz: 5.05, rotY: 0 });
   }
   for (const gx of [-5, 0, 5]) {
-    b.push({ type: 'crowd_large', gx, gy: 0, gz: 8.2, rotY: 0 });
+    b.push({ type: 'crowd_large', gx, gy: 0, gz: 8.6, rotY: 0 });
   }
   b.push({ type: 'foh_booth', gx: 0, gy: 0, gz: 16.5, rotY: Math.PI });
 

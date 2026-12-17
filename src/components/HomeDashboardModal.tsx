@@ -13,7 +13,6 @@ import {
   Settings,
   Share2,
   Sliders,
-  Sparkles,
 } from 'lucide-react';
 import { useI18n } from '../i18n/I18nContext';
 import { SUPPORTED_LANGUAGES, type AppLanguage } from '../i18n/translations';
@@ -28,7 +27,6 @@ interface HomeDashboardModalProps {
   open: boolean;
   onClose: () => void;
   onEnterBuilder: () => void;
-  onEnterFxSetup?: () => void;
   onOpenTimecodeTimeline?: () => void;
   onOpenStageSets: () => void;
   onQuickLoadTemplate?: (templateId: StageTemplateId) => void;
@@ -51,7 +49,6 @@ export const HomeDashboardModal: React.FC<HomeDashboardModalProps> = ({
   open,
   onClose,
   onEnterBuilder,
-  onEnterFxSetup,
   onOpenTimecodeTimeline,
   onOpenStageSets,
   onQuickLoadTemplate,
@@ -87,47 +84,30 @@ export const HomeDashboardModal: React.FC<HomeDashboardModalProps> = ({
     {
       id: 'builder',
       num: '01',
-      title: t.card1Title.replace(/^\d+\.\s*/, ''),
-      desc: t.card1Desc,
+      title:
+        language === 'ar'
+          ? 'بناء المسرح ومعايرة RFX'
+          : language === 'fr'
+          ? 'Éditeur 3D & Calibration RFX'
+          : language === 'de'
+          ? '3D Stage Builder & RFX'
+          : '3D Stage Builder & RFX',
+      desc:
+        language === 'ar'
+          ? 'ركّب التراس وكرّر الأعمدة بنقرة (+*|)، ثم افتح نافذة RFX بجانب أي ليزر أو إضاءة لضبط الزوايا وDMX.'
+          : language === 'fr'
+          ? 'Assemblez ponts (+*|) et calibrez chaque laser, projecteur, mur LED ou pyro via le bouton RFX.'
+          : language === 'de'
+          ? 'Baue Traversen (+*|) und kalibriere jeden Laser, Scheinwerfer, LED-Wall oder Pyro direkt per RFX.'
+          : 'Assemble trusses with 1-click stacking (+*|), and tune any laser, mover, LED wall or pyro unit via its floating RFX icon.',
       action: t.card1Action,
       icon: Hammer,
       primary: true,
       onClick: onEnterBuilder,
     },
     {
-      id: 'fx_setup',
-      num: '02',
-      title:
-        language === 'ar'
-          ? 'إعداد الليزر والأجهزة'
-          : language === 'fr'
-          ? 'Calibrage FX & Rig'
-          : language === 'de'
-          ? 'FX- & Rig-Setup'
-          : 'FX & Rig Setup',
-      desc:
-        language === 'ar'
-          ? 'عاير تناظر الأشعة والمرايا العاكسة، فعّل إيقاف الليزر على الجماد، وزّع DMX وارفع فيديو LED.'
-          : language === 'fr'
-          ? 'Alignez la symétrie des faisceaux, réglez l’occlusion solide, le patch DMX et vos vidéos LED.'
-          : language === 'de'
-          ? 'Richte Strahl-Symmetrie, Solid-Stop-Okklusion, DMX-Patch und LED-Videoloops präzise aus.'
-          : 'Align beam symmetry, solid-stop laser occlusion, bounce mirrors, DMX patches & LED video loops.',
-      action:
-        language === 'ar'
-          ? 'افتح المعايرة'
-          : language === 'fr'
-          ? 'Ouvrir FX Setup'
-          : language === 'de'
-          ? 'FX Setup öffnen'
-          : 'Open FX Setup',
-      icon: Sparkles,
-      primary: false,
-      onClick: onEnterFxSetup ?? onEnterBuilder,
-    },
-    {
       id: 'timecode',
-      num: '03',
+      num: '02',
       title:
         language === 'ar'
           ? 'تايم لاين العرض Timecode'
@@ -158,7 +138,7 @@ export const HomeDashboardModal: React.FC<HomeDashboardModalProps> = ({
     },
     {
       id: 'console',
-      num: '04',
+      num: '03',
       title: t.card3Title.replace(/^\d+\.\s*/, ''),
       desc: t.card3Desc,
       action: t.card3Action,
@@ -470,8 +450,8 @@ export const HomeDashboardModal: React.FC<HomeDashboardModalProps> = ({
             </button>
           </div>
 
-          {/* 4 Equal-Height Core Studio Workflows */}
-          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3.5">
+          {/* 3 Equal-Height Core Studio Workflows */}
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-3.5">
             {modeCards.map((card) => {
               const Icon = card.icon;
               return (

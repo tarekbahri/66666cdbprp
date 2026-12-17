@@ -6,16 +6,25 @@ export interface AppAudioSettings {
   startupSoundEnabled: boolean;
   ambientMusicEnabled: boolean;
   ambientVolume: number;
+  crowdSfxEnabled: boolean;
+  crowdSfxVolume: number;
 }
 
 export const DEFAULT_APP_AUDIO_SETTINGS: AppAudioSettings = {
   startupSoundEnabled: true,
   ambientMusicEnabled: false,
   ambientVolume: 0.35,
+  crowdSfxEnabled: true,
+  crowdSfxVolume: 0.45,
 };
 
 export function clampAmbientVolume(vol: number): number {
   if (!Number.isFinite(vol)) return DEFAULT_APP_AUDIO_SETTINGS.ambientVolume;
+  return Number(Math.max(0, Math.min(1, vol)).toFixed(2));
+}
+
+export function clampCrowdVolume(vol: number): number {
+  if (!Number.isFinite(vol)) return DEFAULT_APP_AUDIO_SETTINGS.crowdSfxVolume;
   return Number(Math.max(0, Math.min(1, vol)).toFixed(2));
 }
 
@@ -40,6 +49,14 @@ export function loadAppAudioSettings(): AppAudioSettings {
         typeof parsed.ambientVolume === 'number'
           ? clampAmbientVolume(parsed.ambientVolume)
           : DEFAULT_APP_AUDIO_SETTINGS.ambientVolume,
+      crowdSfxEnabled:
+        typeof parsed.crowdSfxEnabled === 'boolean'
+          ? parsed.crowdSfxEnabled
+          : DEFAULT_APP_AUDIO_SETTINGS.crowdSfxEnabled,
+      crowdSfxVolume:
+        typeof parsed.crowdSfxVolume === 'number'
+          ? clampCrowdVolume(parsed.crowdSfxVolume)
+          : DEFAULT_APP_AUDIO_SETTINGS.crowdSfxVolume,
     };
   } catch {
     return { ...DEFAULT_APP_AUDIO_SETTINGS };
@@ -65,7 +82,7 @@ export interface AmbientPlayGateInput {
 }
 
 /**
- * Ambient chill music only plays while designing in Builder (or FX setup if not performing),
+ * Ambient chill music only plays while designing in Builder,
  * and immediately fades out / pauses in Live Console, Display mode, Auto-DJ Mic Sync, or MP3 playback.
  */
 export function shouldAmbientPlay(input: AmbientPlayGateInput): boolean {
@@ -74,5 +91,5 @@ export function shouldAmbientPlay(input: AmbientPlayGateInput): boolean {
   if (input.autoDjEnabled) return false;
   if (input.trackPlaying) return false;
   if (input.dualRole === 'display') return false;
-  return input.mode === 'builder' || input.mode === 'fx_setup';
+  return input.mode === 'builder';
 }

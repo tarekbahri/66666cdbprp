@@ -3,8 +3,10 @@ import { Euler, Quaternion, Vector3 } from 'three';
 import { Flame, Home, Plus, Sparkles, X } from 'lucide-react';
 import { AmbientBuilderAudio } from './audio/AmbientBuilderAudio';
 import { AudioEngine } from './audio/AudioEngine';
+import { CrowdAudioEngine } from './audio/CrowdAudioEngine';
 import {
   clampAmbientVolume,
+  clampCrowdVolume,
   loadAppAudioSettings,
   saveAppAudioSettings,
   shouldAmbientPlay,
@@ -19,11 +21,12 @@ import type { AppSettingsTab } from './components/AppSettingsDrawer';
 import { BuilderOverlay, type CatalogFocusRequest } from './components/BuilderOverlay';
 import { CameraBar } from './components/CameraBar';
 import { ChunkLoadBoundary } from './components/ChunkLoadBoundary';
-import { FxRigSetupOverlay } from './components/FxRigSetupOverlay';
+import { FloatingPieceActions } from './components/FloatingPieceActions';
 import { IntroSplashScreen } from './components/IntroSplashScreen';
 import { LiveConsoleDeck } from './components/LiveConsoleDeck';
 import type { ProjectModalTab } from './components/ProjectManagerModal';
 import { RemoteDisplayCursorOverlay } from './components/RemoteDisplayCursorOverlay';
+import { RfxPieceWindow } from './components/RfxPieceWindow';
 import { TopBar } from './components/TopBar';
 import { lazyWithRetry } from './utils/lazyWithRetry';
 import { useI18n } from './i18n/I18nContext';
@@ -100,10 +103,17 @@ import {
   applyCueToConsolePatch,
   captureCueSnapshot,
   loadSavedCues,
-  resolveEffectiveCalibration,
 } from './stage/calibration';
 import { computeBackstageMortarPositions } from './stage/catalogBrowser';
-import { countFireworkLaunchers, findMirroredBlockIds } from './stage/fxSetupHelpers';
+import {
+  computeRepeatedBlockPlacements,
+  type RepeatDirection,
+} from './stage/builderArrayTools';
+import {
+  countFireworkLaunchers,
+  findMirroredBlockIds,
+  isRfxConfigurableType,
+} from './stage/fxSetupHelpers';
 import { getBlockDimensions } from './stage/fixtureBuilders';
 import {
   createProjectId,
@@ -134,9 +144,9 @@ import {
   CONTROL_HUB_PRESETS,
   GRID_HALF_EXTENT,
   getPitchFlipAngles,
-  isCalibratableType,
   isControlSystemType,
   isCrowdBlockType,
+  normalizeAppMode,
   type AppMode,
   type AudioMetrics,
   type AudioStatus,
@@ -146,7 +156,6 @@ import {
   type ControlSystemId,
   type ControllerSoundOutput,
   type CueSnapshot,
-  type DmxGroupId,
   type FixtureCalibration,
   type LaserGroupOverride,
   type LedMediaState,
@@ -262,10 +271,21 @@ export function StudioWorkspaceApp({
   const [catalogBookOpen, setCatalogBookOpen] = useState<boolean>(false);
   const [settingsDrawerOpen, setSettingsDrawerOpen] = useState<boolean>(false);
   const [settingsInitialTab, setSettingsInitialTab] = useState<AppSettingsTab>('general');
-  const [mode, setMode] = useState<AppMode>(initialMode);
+  const [mode, setMode] = useState<AppMode>(() => normalizeAppMode(initialMode));
   const modeRef = useRef<AppMode>(mode);
   modeRef.current = mode;
-  const [blocks, setBlocks] = useState<VoxelBlock[]>([]);
+  const initialStartupStage = useMemo(() => {
+    if (
+      initialSelectedBlockType ||
+      (typeof window !== 'undefined' && window.location.hash.startsWith('#stage='))
+    ) {
+      return null;
+    }
+    return instantiateStageTemplate('mainstage_festival', 1);
+  }, [initialSelectedBlockType]);
+  const [blocks, setBlocks] = useState<VoxelBlock[]>(
+    () => initialStartupStage?.blocks ?? []
+  );
   const [undoStack, setUndoStack] = useState<VoxelBlock[][]>([]);
   const [redoStack, setRedoStack] = useState<VoxelBlock[][]>([]);
   const [selectedBlockType, setSelectedBlockType] = useState<BlockType>(
@@ -319,7 +339,9 @@ export function StudioWorkspaceApp({
   const [selectMode, setSelectMode] = useState<boolean>(false);
   const [selectedBlockIds, setSelectedBlockIds] = useState<string[]>([]);
   const [selectedFxBlockId, setSelectedFxBlockId] = useState<string | null>(null);
-  const [selectedFxModelType, setSelectedFxModelType] = useState<BlockType>('kvant_spectrum');
+  const [activeAnchorBlockId, setActiveAnchorBlockId] = useState<string | null>(null);
+  const [rfxWindowOpen, setRfxWindowOpen] = useState<boolean>(false);
+  const anchorContainerRef = useRef<HTMLDivElement | null>(null);
   const [statusMessage, setStatusMessage] = useState<string | null>(null);
 
   const [activeCamPreset, setActiveCamPreset] = useState<CameraPresetId>('front');
@@ -547,15 +569,25 @@ export function StudioWorkspaceApp({
 
   const audioEngine = useMemo(() => new AudioEngine(), []);
   const ambientAudio = useMemo(() => new AmbientBuilderAudio(), []);
+  const crowdAudio = useMemo(() => new CrowdAudioEngine(), []);
   const ledMediaManager = useMemo(() => new LedMediaManager(), []);
   const welcomeTriggeredRef = useRef<boolean>(false);
-  const blockSeqRef = useRef(1);
+  const blockSeqRef = useRef(initialStartupStage?.nextSeq ?? 1);
   const statusTimerRef = useRef<number | null>(null);
   const autoDropReleaseTimerRef = useRef<number | null>(null);
   const autoDropStrobeTimerRef = useRef<number | null>(null);
   const lastAutoDropAtRef = useRef<number>(0);
   const lastBpmUiCommitAtRef = useRef<number>(0);
-  const noopAudioFrame = useCallback((_metrics: AudioMetrics) => {}, []);
+  const lastCrowdAudioSyncRef = useRef<number>(0);
+  const handleAudioMetricsFrame = useCallback(
+    (metrics: AudioMetrics) => {
+      const now = performance.now();
+      if (now - lastCrowdAudioSyncRef.current < 120) return;
+      lastCrowdAudioSyncRef.current = now;
+      crowdAudio.syncConsoleAndEnergy(liveConsoleRef.current, metrics.energy);
+    },
+    [crowdAudio]
+  );
 
   // Keep screen awake during active sessions (critical for mobile Stage Display & Controller)
   useWakeLock(true);
@@ -737,13 +769,13 @@ export function StudioWorkspaceApp({
         const role = manager.getRole();
         setDualModalOpen(false);
         if (role === 'controller') {
-          const curMode = modeRef.current;
-          if (curMode !== 'builder' && curMode !== 'fx_setup') {
+          const curMode = normalizeAppMode(modeRef.current);
+          if (curMode !== 'builder') {
             setMode('console');
           }
           const cleanConsole: ConsoleState = {
             ...liveConsoleRef.current,
-            calibrationPreview: curMode === 'fx_setup',
+            calibrationPreview: false,
           };
           liveConsoleRef.current = cleanConsole;
           setConsoleState(cleanConsole);
@@ -752,7 +784,7 @@ export function StudioWorkspaceApp({
           const bSnap = builderSyncSnapshotRef.current;
           manager.send({
             type: 'BUILDER_STATE_SYNC',
-            controllerMode: curMode === 'builder' || curMode === 'fx_setup' ? curMode : 'console',
+            controllerMode: curMode === 'builder' ? curMode : 'console',
             selectedBlockType: bSnap.selectedBlockType,
             stageConfig: bSnap.stageConfig,
             ledConfig: bSnap.ledConfig,
@@ -1165,7 +1197,7 @@ export function StudioWorkspaceApp({
             break;
           }
           case 'BUILDER_STATE_SYNC': {
-            setRemoteControllerMode(msg.controllerMode);
+            setRemoteControllerMode(normalizeAppMode(msg.controllerMode));
             setSelectedBlockType(msg.selectedBlockType);
             setStageConfig(msg.stageConfig);
             setLedConfig((prev) => ({ ...prev, ...msg.ledConfig }));
@@ -1416,15 +1448,35 @@ export function StudioWorkspaceApp({
       vjPeerManagerRef.current?.disconnect();
       audioEngine.dispose();
       ambientAudio.dispose();
+      crowdAudio.dispose();
       ledMediaManager.dispose();
     };
-  }, [audioEngine, ambientAudio, ledMediaManager]);
+  }, [audioEngine, ambientAudio, crowdAudio, ledMediaManager]);
 
-  // Persist audio & startup settings and keep ambient synth volume synchronized
+  // Persist audio & startup settings and keep ambient & crowd synth volume synchronized
   useEffect(() => {
     saveAppAudioSettings(appAudioSettings);
     ambientAudio.setVolume(appAudioSettings.ambientVolume);
-  }, [appAudioSettings, ambientAudio]);
+    crowdAudio.setEnabled(appAudioSettings.crowdSfxEnabled);
+    crowdAudio.setVolume(appAudioSettings.crowdSfxVolume);
+  }, [appAudioSettings, ambientAudio, crowdAudio]);
+
+  // Unlock procedural Web Audio crowd engine upon first user interaction & react to stage drops/pyro/strobes
+  useEffect(() => {
+    const onUnlock = () => {
+      void crowdAudio.unlockAndStart();
+    };
+    window.addEventListener('pointerdown', onUnlock, { passive: true });
+    window.addEventListener('keydown', onUnlock, { passive: true });
+    return () => {
+      window.removeEventListener('pointerdown', onUnlock);
+      window.removeEventListener('keydown', onUnlock);
+    };
+  }, [crowdAudio]);
+
+  useEffect(() => {
+    crowdAudio.syncConsoleAndEnergy(consoleState);
+  }, [crowdAudio, consoleState]);
 
   // Auto-play / auto-pause ambient lo-fi builder synth (pauses in Live Console, Auto-DJ Mic Sync, MP3 track, or Display)
   const ambientShouldPlay = shouldAmbientPlay({
@@ -1547,6 +1599,38 @@ export function StudioWorkspaceApp({
       setAppAudioSettings((prev) => ({ ...prev, ambientVolume: clamped }));
     },
     [ambientAudio]
+  );
+
+  const handleToggleCrowdSfx = useCallback(
+    (explicitNext?: boolean) => {
+      setAppAudioSettings((prev) => {
+        const nextEnabled =
+          typeof explicitNext === 'boolean' ? explicitNext : !prev.crowdSfxEnabled;
+        crowdAudio.setEnabled(nextEnabled);
+        if (nextEnabled) {
+          void crowdAudio.unlockAndStart();
+        }
+        return { ...prev, crowdSfxEnabled: nextEnabled };
+      });
+    },
+    [crowdAudio]
+  );
+
+  const handleChangeCrowdSfxVolume = useCallback(
+    (vol: number) => {
+      const clamped = clampCrowdVolume(vol);
+      crowdAudio.setVolume(clamped);
+      if (clamped > 0) {
+        crowdAudio.setEnabled(true);
+        void crowdAudio.unlockAndStart();
+      }
+      setAppAudioSettings((prev) => ({
+        ...prev,
+        crowdSfxEnabled: clamped > 0 ? true : prev.crowdSfxEnabled,
+        crowdSfxVolume: clamped,
+      }));
+    },
+    [crowdAudio]
   );
 
   // Keep selectedBlockIds & selectedFxBlockId synchronized with existing blocks
@@ -1700,17 +1784,17 @@ export function StudioWorkspaceApp({
   }, [appAudioSettings.startupSoundEnabled, handleChangeConsole]);
 
   const handleChangeMode = useCallback(
-    (nextMode: AppMode) => {
+    (rawNextMode: AppMode) => {
+      const nextMode = normalizeAppMode(rawNextMode);
       const enteringBuilder = nextMode === 'builder' && modeRef.current !== 'builder';
       setMode(nextMode);
       if (nextMode !== 'builder') {
         setEraserMode(false);
         setSelectMode(false);
-      }
-      if (nextMode !== 'fx_setup') {
+        setRfxWindowOpen(false);
         setSelectedFxBlockId(null);
+        handleChangeConsole({ calibrationPreview: false });
       }
-      handleChangeConsole({ calibrationPreview: nextMode === 'fx_setup' });
       if (nextMode === 'console') {
         window.scrollTo(0, 0);
         enterLiveScreenMode();
@@ -1722,6 +1806,36 @@ export function StudioWorkspaceApp({
       }
     },
     [appAudioSettings.startupSoundEnabled, handleChangeConsole]
+  );
+
+  const handleCloseRfxWindow = useCallback(() => {
+    setRfxWindowOpen(false);
+    setSelectedFxBlockId(null);
+    handleChangeConsole({ calibrationPreview: false });
+  }, [handleChangeConsole]);
+
+  const handleToggleRfxWindow = useCallback(() => {
+    if (!activeAnchorBlockId) return;
+    setRfxWindowOpen((prev) => {
+      const next = !prev;
+      setSelectedFxBlockId(next ? activeAnchorBlockId : null);
+      handleChangeConsole({ calibrationPreview: next });
+      return next;
+    });
+  }, [activeAnchorBlockId, handleChangeConsole]);
+
+  const handleSelectAnchorBlock = useCallback(
+    (id: string | null) => {
+      setActiveAnchorBlockId(id);
+      if (!id) {
+        setRfxWindowOpen(false);
+        setSelectedFxBlockId(null);
+        handleChangeConsole({ calibrationPreview: false });
+      } else if (rfxWindowOpen) {
+        setSelectedFxBlockId(id);
+      }
+    },
+    [rfxWindowOpen, handleChangeConsole]
   );
 
   const handleSelectCameraPreset = useCallback(
@@ -1765,67 +1879,67 @@ export function StudioWorkspaceApp({
 
   const handleUpdateBlockCalibration = useCallback(
     (blockId: string, patch: Partial<FixtureCalibration>) => {
-      const mirrorEnabled = Boolean(consoleStateRef.current.mirrorRigEditing);
-      const mirrorAxisEdit =
-        mirrorEnabled && (patch.panOffset !== undefined || patch.tiltOffset !== undefined);
-      const selected = mirrorAxisEdit
-        ? blocksRef.current.find((b) => b.id === blockId) ?? null
-        : null;
-      const mirroredIds =
-        selected && mirrorAxisEdit
-          ? new Set(findMirroredBlockIds(selected, blocksRef.current))
-          : null;
+      setBlocks((prev) => {
+        const mirrorEnabled = Boolean(consoleStateRef.current.mirrorRigEditing);
+        const mirrorAxisEdit =
+          mirrorEnabled && (patch.panOffset !== undefined || patch.tiltOffset !== undefined);
+        const selected = mirrorAxisEdit ? prev.find((b) => b.id === blockId) ?? null : null;
+        const mirroredIds =
+          selected && mirrorAxisEdit ? new Set(findMirroredBlockIds(selected, prev)) : null;
 
-      const nextBlocks = blocksRef.current.map((b) => {
-        if (b.id === blockId) {
-          return {
-            ...b,
-            calibration: {
-              ...(b.calibration ?? {}),
-              ...patch,
-            },
-          };
-        }
-        if (mirroredIds && mirroredIds.has(b.id)) {
-          const mirrorPatch: Partial<FixtureCalibration> = {};
-          if (patch.panOffset !== undefined) mirrorPatch.panOffset = -patch.panOffset;
-          if (patch.tiltOffset !== undefined) mirrorPatch.tiltOffset = patch.tiltOffset;
-          if (patch.beamThickness !== undefined) mirrorPatch.beamThickness = patch.beamThickness;
-          return {
-            ...b,
-            calibration: {
-              ...(b.calibration ?? {}),
-              ...mirrorPatch,
-            },
-          };
-        }
-        return b;
+        const nextBlocks = prev.map((b) => {
+          if (b.id === blockId) {
+            return {
+              ...b,
+              calibration: {
+                ...(b.calibration ?? {}),
+                ...patch,
+              },
+            };
+          }
+          if (mirroredIds && mirroredIds.has(b.id)) {
+            const mirrorPatch: Partial<FixtureCalibration> = {};
+            if (patch.panOffset !== undefined) mirrorPatch.panOffset = -patch.panOffset;
+            if (patch.tiltOffset !== undefined) mirrorPatch.tiltOffset = patch.tiltOffset;
+            if (patch.beamThickness !== undefined) mirrorPatch.beamThickness = patch.beamThickness;
+            return {
+              ...b,
+              calibration: {
+                ...(b.calibration ?? {}),
+                ...mirrorPatch,
+              },
+            };
+          }
+          return b;
+        });
+        sendToDisplayIfController({ type: 'BLOCKS_SYNC', blocks: nextBlocks });
+        return nextBlocks;
       });
-      setBlocks(nextBlocks);
-      sendToDisplayIfController({ type: 'BLOCKS_SYNC', blocks: nextBlocks });
     },
     [sendToDisplayIfController]
   );
 
   const handleUpdateBlockFxConfig = useCallback(
     (blockId: string, patch: Partial<PieceFxConfig> | undefined) => {
-      const nextBlocks = blocksRef.current.map((b) => {
-        if (b.id !== blockId) return b;
-        if (patch === undefined) {
-          const rest = { ...b };
-          delete rest.fxConfig;
-          return rest;
-        }
-        return {
-          ...b,
-          fxConfig: {
-            ...(b.fxConfig ?? {}),
-            ...patch,
-          },
-        };
+      setBlocks((prev) => {
+        const nextBlocks = prev.map((b) => {
+          if (b.id !== blockId) return b;
+          if (patch === undefined) {
+            const rest = { ...b };
+            delete rest.fxConfig;
+            return rest;
+          }
+          return {
+            ...b,
+            fxConfig: {
+              ...(b.fxConfig ?? {}),
+              ...patch,
+            },
+          };
+        });
+        sendToDisplayIfController({ type: 'BLOCKS_SYNC', blocks: nextBlocks });
+        return nextBlocks;
       });
-      setBlocks(nextBlocks);
-      sendToDisplayIfController({ type: 'BLOCKS_SYNC', blocks: nextBlocks });
     },
     [sendToDisplayIfController]
   );
@@ -1834,19 +1948,21 @@ export function StudioWorkspaceApp({
     (updates: Record<string, Partial<FixtureCalibration>>) => {
       const ids = Object.keys(updates);
       if (ids.length === 0) return;
-      const nextBlocks = blocksRef.current.map((b) => {
-        const patch = updates[b.id];
-        if (!patch) return b;
-        return {
-          ...b,
-          calibration: {
-            ...(b.calibration ?? {}),
-            ...patch,
-          },
-        };
+      setBlocks((prev) => {
+        const nextBlocks = prev.map((b) => {
+          const patch = updates[b.id];
+          if (!patch) return b;
+          return {
+            ...b,
+            calibration: {
+              ...(b.calibration ?? {}),
+              ...patch,
+            },
+          };
+        });
+        sendToDisplayIfController({ type: 'BLOCKS_SYNC', blocks: nextBlocks });
+        return nextBlocks;
       });
-      setBlocks(nextBlocks);
-      sendToDisplayIfController({ type: 'BLOCKS_SYNC', blocks: nextBlocks });
     },
     [sendToDisplayIfController]
   );
@@ -2571,8 +2687,27 @@ export function StudioWorkspaceApp({
     });
   }, []);
 
+  useEffect(() => {
+    if (selectedBlockIds.length === 1) {
+      setActiveAnchorBlockId(selectedBlockIds[0]);
+    }
+  }, [selectedBlockIds]);
+
+  useEffect(() => {
+    if (!activeAnchorBlockId) return;
+    if (!blocks.some((b) => b.id === activeAnchorBlockId)) {
+      setActiveAnchorBlockId(null);
+      if (rfxWindowOpen) {
+        setRfxWindowOpen(false);
+        setSelectedFxBlockId(null);
+        handleChangeConsole({ calibrationPreview: false });
+      }
+    }
+  }, [blocks, activeAnchorBlockId, rfxWindowOpen, handleChangeConsole]);
+
   const handleCanvasSelectFxBlock = useCallback((id: string | null) => {
     setSelectedFxBlockId(id);
+    if (id) setActiveAnchorBlockId(id);
     if (dualRoleRef.current === 'display' && dualStatusRef.current === 'connected') {
       peerManagerRef.current?.send({
         type: 'BUILDER_SELECTION_SYNC',
@@ -2969,6 +3104,54 @@ export function StudioWorkspaceApp({
       rotY = buildRotY,
       rotZ = buildRotZ
     ) => {
+      const occupiedNow = blocksRef.current.some(
+        (b) =>
+          Math.abs(b.gx - gx) < 0.06 &&
+          Math.abs(b.gy - gy) < 0.06 &&
+          Math.abs(b.gz - gz) < 0.06
+      );
+      if (occupiedNow) return;
+
+      const id = `vb-${++blockSeqRef.current}-${Date.now().toString(36)}`;
+      const nextBlock: VoxelBlock = {
+        id,
+        type: selectedBlockType,
+        gx,
+        gy,
+        gz,
+        rotY,
+        ...(Math.abs(rotX) > 0.001 ? { rotX } : {}),
+        ...(Math.abs(rotZ) > 0.001 ? { rotZ } : {}),
+        ...(selectedBlockType === 'stage_block'
+          ? {
+              shape: stageConfig.shape,
+              scaleW: stageConfig.scaleW,
+              scaleH: stageConfig.scaleH,
+            }
+          : {}),
+        ...(selectedBlockType === 'led_wall'
+          ? {
+              ledW: ledConfig.width,
+              ledH: ledConfig.height,
+            }
+          : {}),
+        ...(selectedBlockType === 'truss_horizontal'
+          ? {
+              trussLen: trussConfig.spanLength,
+            }
+          : {}),
+        ...(selectedBlockType === 'truss_gable' || selectedBlockType === 'truss_pyramid_roof'
+          ? {
+              whiteCanopy: trussConfig.whiteCanopy,
+            }
+          : {}),
+        ...(selectedBlockType === 'custom_glb_prop' && activeGlbId
+          ? {
+              customAssetId: activeGlbId,
+            }
+          : {}),
+      };
+
       commitBlocks((prev) => {
         const occupied = prev.some(
           (b) =>
@@ -2977,45 +3160,6 @@ export function StudioWorkspaceApp({
             Math.abs(b.gz - gz) < 0.06
         );
         if (occupied) return null;
-        const id = `vb-${++blockSeqRef.current}-${Date.now().toString(36)}`;
-        const nextBlock: VoxelBlock = {
-          id,
-          type: selectedBlockType,
-          gx,
-          gy,
-          gz,
-          rotY,
-          ...(Math.abs(rotX) > 0.001 ? { rotX } : {}),
-          ...(Math.abs(rotZ) > 0.001 ? { rotZ } : {}),
-          ...(selectedBlockType === 'stage_block'
-            ? {
-                shape: stageConfig.shape,
-                scaleW: stageConfig.scaleW,
-                scaleH: stageConfig.scaleH,
-              }
-            : {}),
-          ...(selectedBlockType === 'led_wall'
-            ? {
-                ledW: ledConfig.width,
-                ledH: ledConfig.height,
-              }
-            : {}),
-          ...(selectedBlockType === 'truss_horizontal'
-            ? {
-                trussLen: trussConfig.spanLength,
-              }
-            : {}),
-          ...(selectedBlockType === 'truss_gable' || selectedBlockType === 'truss_pyramid_roof'
-            ? {
-                whiteCanopy: trussConfig.whiteCanopy,
-              }
-            : {}),
-          ...(selectedBlockType === 'custom_glb_prop' && activeGlbId
-            ? {
-                customAssetId: activeGlbId,
-              }
-            : {}),
-        };
         const additions: VoxelBlock[] = [nextBlock];
         if (mirrorBuild) {
           const mirrored = computeMirroredPlacement({ gx, gy, gz, rotX, rotY, rotZ });
@@ -3042,6 +3186,18 @@ export function StudioWorkspaceApp({
         }
         return [...prev, ...additions];
       });
+
+      setActiveAnchorBlockId(id);
+      if (rfxWindowOpen) {
+        if (isRfxConfigurableType(selectedBlockType)) {
+          setSelectedFxBlockId(id);
+        } else {
+          setRfxWindowOpen(false);
+          setSelectedFxBlockId(null);
+          handleChangeConsole({ calibrationPreview: false });
+        }
+      }
+
       if (isControlSystemType(selectedBlockType)) {
         const preset = CONTROL_HUB_PRESETS[selectedBlockType];
         flashStatus(`Added ${preset.title} — Console Preset Unlocked`);
@@ -3060,8 +3216,73 @@ export function StudioWorkspaceApp({
       trussConfig,
       activeGlbId,
       mirrorBuild,
+      rfxWindowOpen,
+      handleChangeConsole,
       flashStatus,
     ]
+  );
+
+  const handleArrayRepeatBlock = useCallback(
+    (sourceId: string, direction: RepeatDirection, count: number) => {
+      const source = blocksRef.current.find((b) => b.id === sourceId);
+      if (!source) return;
+      const dims = getBlockDimensions(
+        source.type,
+        stageConfigRef.current,
+        ledConfigRef.current,
+        trussConfigRef.current
+      );
+      let addedCount = 0;
+      commitBlocks((prev) => {
+        const src = prev.find((b) => b.id === sourceId);
+        if (!src) return null;
+        const stamp = Date.now().toString(36);
+        const additions = computeRepeatedBlockPlacements({
+          source: src,
+          direction,
+          count,
+          dims,
+          existingBlocks: prev,
+          createId: (idx) => `vb-${++blockSeqRef.current}-${stamp}-${idx}`,
+        });
+        if (additions.length === 0) return null;
+        addedCount = additions.length;
+        return [...prev, ...additions];
+      });
+      if (addedCount > 0) {
+        flashStatus(`Added ${addedCount} ${addedCount === 1 ? 'copy' : 'copies'} (${addedCount + 1} total)`);
+      } else {
+        flashStatus('Space blocked or height/grid limit reached');
+      }
+    },
+    [commitBlocks, flashStatus]
+  );
+
+  const handleApplyRfxToSameType = useCallback(
+    (source: VoxelBlock) => {
+      let updatedCount = 0;
+      const nextBlocks = blocksRef.current.map((b) => {
+        if (b.type !== source.type) return b;
+        updatedCount++;
+        if (b.id === source.id) return b;
+        const next: VoxelBlock = { ...b };
+        if (source.fxConfig) next.fxConfig = { ...source.fxConfig };
+        else delete next.fxConfig;
+        if (source.calibration) {
+          next.calibration = {
+            ...(b.calibration ?? {}),
+            ...source.calibration,
+            dmxUniverse: b.calibration?.dmxUniverse,
+            dmxChannel: b.calibration?.dmxChannel,
+          };
+        }
+        return next;
+      });
+      setBlocks(nextBlocks);
+      sendToDisplayIfController({ type: 'BLOCKS_SYNC', blocks: nextBlocks });
+      flashStatus(`Applied RFX settings to all ${updatedCount} matching units`);
+    },
+    [sendToDisplayIfController, flashStatus]
   );
 
   const handleMoveBlock = useCallback(
@@ -3219,6 +3440,9 @@ export function StudioWorkspaceApp({
     () => blocks.filter((b) => isCrowdBlockType(b.type)).length,
     [blocks]
   );
+  useEffect(() => {
+    crowdAudio.setHasCrowd(crowdCount > 0);
+  }, [crowdAudio, crowdCount]);
 
   const placedControlHubs = useMemo<ControlSystemId[]>(() => {
     const seen = new Set<ControlSystemId>();
@@ -3505,6 +3729,24 @@ export function StudioWorkspaceApp({
 
     const added: VoxelBlock[] = [];
     const nowTag = Date.now().toString(36);
+
+    // 0. Ensure front-of-stage Mojo barricade & security pit exist if none placed
+    if (barrierFrontZ === -Infinity) {
+      const barrierZ = Number(Math.max(0.9, rowStartZ - 1.55).toFixed(2));
+      for (let x = -11; x <= 11; x++) {
+        if (!collides(x, barrierZ, 1.0, 1.08)) {
+          added.push({
+            id: `vb-${++blockSeqRef.current}-${nowTag}`,
+            type: 'mojo_barrier',
+            gx: x,
+            gy: 0,
+            gz: barrierZ,
+            rotY: 0,
+          });
+          footprints.push({ x, z: barrierZ, w: 1.0, d: 1.08 });
+        }
+      }
+    }
 
     // 1. Front-row concert line right behind the barricade / stage front
     const frontXs = [-11.4, -7.6, -3.8, 0, 3.8, 7.6, 11.4];
@@ -4017,34 +4259,16 @@ export function StudioWorkspaceApp({
     }
   }, [isPackagingZip, flashStatus]);
 
-  const calibratableFxBlocks = useMemo(
-    () => blocks.filter((b) => isCalibratableType(b.type)),
-    [blocks]
+  const activeAnchorBlock = useMemo(
+    () => (activeAnchorBlockId ? blocks.find((b) => b.id === activeAnchorBlockId) ?? null : null),
+    [blocks, activeAnchorBlockId]
   );
 
-  const effectiveFxModel: BlockType = useMemo(() => {
-    const pinned = calibratableFxBlocks.find((b) => b.id === selectedFxBlockId);
-    if (pinned) return pinned.type;
-    if (calibratableFxBlocks.some((b) => b.type === selectedFxModelType)) {
-      return selectedFxModelType;
-    }
-    return calibratableFxBlocks[0]?.type ?? selectedFxModelType;
-  }, [calibratableFxBlocks, selectedFxBlockId, selectedFxModelType]);
-
-  const activeFxChannel: DmxGroupId | null = useMemo(() => {
-    if (mode !== 'fx_setup') return null;
-    const pinned = calibratableFxBlocks.find((b) => b.id === selectedFxBlockId);
-    if (pinned) {
-      return resolveEffectiveCalibration(pinned, consoleState).dmxGroup;
-    }
-    if (!calibratableFxBlocks.some((b) => b.type === effectiveFxModel)) {
-      return null;
-    }
-    return resolveEffectiveCalibration(
-      { id: '__fx_probe__', type: effectiveFxModel, gx: 0, gy: 0, gz: 0, rotY: 0 },
-      consoleState
-    ).dmxGroup;
-  }, [mode, calibratableFxBlocks, selectedFxBlockId, effectiveFxModel, consoleState]);
+  const rfxTargetBlock = useMemo(() => {
+    const id = selectedFxBlockId ?? activeAnchorBlockId;
+    if (!id) return null;
+    return blocks.find((b) => b.id === id) ?? null;
+  }, [blocks, selectedFxBlockId, activeAnchorBlockId]);
 
   const isDisplayMode = dualRole === 'display';
   const isControllerLinked = dualRole === 'controller' && dualStatus === 'connected';
@@ -4056,8 +4280,7 @@ export function StudioWorkspaceApp({
   const useRemoteBuilderPad =
     !isDisplayMode && isControllerLinked && mode === 'builder' && !remoteLocal3dPreview;
   const useRemoteTrackpadDeck = useRemoteBuilderPad && remotePadView === 'trackpad';
-  const displayAllowBuilderScene =
-    isDisplayMode && (remoteControllerMode === 'builder' || remoteControllerMode === 'fx_setup');
+  const displayAllowBuilderScene = isDisplayMode && remoteControllerMode === 'builder';
 
   useEffect(() => {
     if (!isControllerLinked) {
@@ -4620,6 +4843,10 @@ export function StudioWorkspaceApp({
             ambientVolume={appAudioSettings.ambientVolume}
             onToggleAmbientMusic={handleToggleAmbientMusic}
             onChangeAmbientVolume={handleChangeAmbientVolume}
+            crowdSfxEnabled={appAudioSettings.crowdSfxEnabled}
+            crowdSfxVolume={appAudioSettings.crowdSfxVolume}
+            onToggleCrowdSfx={() => handleToggleCrowdSfx()}
+            onChangeCrowdSfxVolume={handleChangeCrowdSfxVolume}
             onOpenHome={() => setHomeDashboardOpen(true)}
             onOpenSettings={() => {
               setSettingsInitialTab('general');
@@ -4675,6 +4902,10 @@ export function StudioWorkspaceApp({
             onToggleAudioPlayPause={handleToggleAudioPlayPause}
             onSeekAudio={handleSeekAudio}
             onChangeSoundOutput={handleChangeSoundOutput}
+            crowdSfxEnabled={appAudioSettings.crowdSfxEnabled}
+            crowdSfxVolume={appAudioSettings.crowdSfxVolume}
+            onToggleCrowdSfx={() => handleToggleCrowdSfx()}
+            onChangeCrowdSfxVolume={handleChangeCrowdSfxVolume}
             onToggleAutoDj={handleToggleAutoDj}
             mobilePreviewOpen={mobilePreviewOpen}
             onToggleMobilePreview={() => setMobilePreviewOpen((v) => !v)}
@@ -4699,7 +4930,6 @@ export function StudioWorkspaceApp({
                   selectMode={false}
                   selectedBlockIds={[]}
                   selectedFxBlockId={null}
-                  activeFxChannel={null}
                   consoleState={consoleState}
                   liveConsoleRef={liveConsoleRef}
                   cameraPresetRequest={cameraPresetRequest}
@@ -4710,7 +4940,7 @@ export function StudioWorkspaceApp({
                   onPlaceBlock={handlePlaceBlock}
                   onDeleteBlock={handleDeleteBlock}
                   onToggleSelectBlock={handleToggleSelectBlock}
-                  onAudioMetricsFrame={noopAudioFrame}
+                  onAudioMetricsFrame={handleAudioMetricsFrame}
                   onAutoDjDrop={handleAutoDjDrop}
                   onAutoDjBpmChange={handleAutoDjBpmChange}
                 />
@@ -4938,7 +5168,6 @@ export function StudioWorkspaceApp({
               selectMode={selectMode}
               selectedBlockIds={selectedBlockIds}
               selectedFxBlockId={selectedFxBlockId}
-              activeFxChannel={isDisplayMode && !displayAllowBuilderScene ? null : activeFxChannel}
               consoleState={consoleState}
               liveConsoleRef={liveConsoleRef}
               cameraPresetRequest={cameraPresetRequest}
@@ -4955,7 +5184,7 @@ export function StudioWorkspaceApp({
                   setCleanCinemaMode((prev) => !prev);
                 }
               }}
-              onAudioMetricsFrame={noopAudioFrame}
+              onAudioMetricsFrame={handleAudioMetricsFrame}
               onAutoDjDrop={handleAutoDjDrop}
               onAutoDjBpmChange={handleAutoDjBpmChange}
               layerVisibility={layerVisibility}
@@ -4967,6 +5196,14 @@ export function StudioWorkspaceApp({
               graphicsQuality={graphicsQuality}
               customLogoVersion={customLogoVersion}
               canvasHandleRef={stageCanvasHandleRef}
+              anchorBlockId={
+                mode === 'builder' && !timecodeOpen && !useRemoteTrackpadDeck && !hudHidden
+                  ? activeAnchorBlockId
+                  : null
+              }
+              anchorContainerRef={anchorContainerRef}
+              rfxEditingActive={mode === 'builder' && rfxWindowOpen}
+              onSelectAnchorBlock={handleSelectAnchorBlock}
             />
           )}
 
@@ -5285,45 +5522,46 @@ export function StudioWorkspaceApp({
                 />
               )}
 
-              {mode === 'fx_setup' && !timecodeOpen && (
-                <FxRigSetupOverlay
-                  blocks={blocks}
-                  selectedFxBlockId={selectedFxBlockId}
-                  selectedFxModelType={effectiveFxModel}
-                  consoleState={consoleState}
-                  ledConfig={ledConfig}
-                  ledMediaState={ledMediaState}
-                  vjStreamStatus={vjStreamStatus}
-                  vjStreamCode={vjStreamCode}
-                  vjStreamError={vjStreamError}
-                  onSelectFxBlock={setSelectedFxBlockId}
-                  onSelectFxModelType={(type) => {
-                    setSelectedFxBlockId(null);
-                    setSelectedFxModelType(type);
-                  }}
-                  onUpdateBlockCalibration={handleUpdateBlockCalibration}
-                  onBatchUpdateBlockCalibrations={handleBatchUpdateBlockCalibrations}
-                  onUpdateModelCalibration={handleUpdateModelCalibration}
-                  onUpdateBlockFxConfig={handleUpdateBlockFxConfig}
-                  onChangeConsole={handleChangeConsole}
-                  onChangeLedConfig={handleChangeLedConfig}
-                  onUploadLedMedia={handleUploadLedMedia}
-                  onClearLedMedia={handleClearLedMedia}
-                  onConnectVjStream={handleConnectVjStream}
-                  onDisconnectVjStream={handleDisconnectVjStream}
-                  onSaveCue={handleSaveCue}
-                  onLoadCue={handleLoadCue}
-                  onClearCue={handleClearCue}
-                  onAddBackstageMortars={handleAddBackstageMortars}
-                  onFireFireworks={() =>
-                    handleChangeConsole({
-                      masterPower: true,
-                      fireworksSeq: (consoleState.fireworksSeq ?? 0) + 1,
-                    })
-                  }
-                  onJumpToFireworksCatalog={handleJumpToFireworksCatalog}
-                />
-              )}
+              {mode === 'builder' &&
+                !isDisplayMode &&
+                !hudHidden &&
+                !timecodeOpen &&
+                !useRemoteTrackpadDeck && (
+                  <>
+                    <FloatingPieceActions
+                      anchorContainerRef={anchorContainerRef}
+                      anchorBlock={activeAnchorBlock}
+                      rfxWindowOpen={rfxWindowOpen}
+                      onToggleRfx={handleToggleRfxWindow}
+                      onApplyArrayRepeat={handleArrayRepeatBlock}
+                      onDismissAnchor={() => handleSelectAnchorBlock(null)}
+                    />
+                    <RfxPieceWindow
+                      open={rfxWindowOpen}
+                      block={rfxTargetBlock}
+                      blocks={blocks}
+                      consoleState={consoleState}
+                      ledConfig={ledConfig}
+                      ledMediaState={ledMediaState}
+                      onClose={handleCloseRfxWindow}
+                      onUpdateBlockCalibration={handleUpdateBlockCalibration}
+                      onBatchUpdateBlockCalibrations={handleBatchUpdateBlockCalibrations}
+                      onUpdateBlockFxConfig={handleUpdateBlockFxConfig}
+                      onApplyRfxToSameType={handleApplyRfxToSameType}
+                      onChangeConsole={handleChangeConsole}
+                      onChangeLedConfig={handleChangeLedConfig}
+                      onUploadLedMedia={handleUploadLedMedia}
+                      onClearLedMedia={handleClearLedMedia}
+                      onAddBackstageMortars={handleAddBackstageMortars}
+                      onFireFireworks={() =>
+                        handleChangeConsole({
+                          masterPower: true,
+                          fireworksSeq: (consoleState.fireworksSeq ?? 0) + 1,
+                        })
+                      }
+                    />
+                  </>
+                )}
 
               {noLauncherPromptOpen && countFireworkLaunchers(blocks) === 0 && (
                 <div
@@ -5512,10 +5750,6 @@ export function StudioWorkspaceApp({
                 setHomeDashboardOpen(false);
                 handleChangeMode('builder');
               }}
-              onEnterFxSetup={() => {
-                setHomeDashboardOpen(false);
-                handleChangeMode('fx_setup');
-              }}
               onOpenTimecodeTimeline={() => {
                 setHomeDashboardOpen(false);
                 setTimecodeOpen(true);
@@ -5608,6 +5842,8 @@ export function StudioWorkspaceApp({
               startupSoundEnabled={appAudioSettings.startupSoundEnabled}
               ambientMusicEnabled={appAudioSettings.ambientMusicEnabled}
               ambientVolume={appAudioSettings.ambientVolume}
+              crowdSfxEnabled={appAudioSettings.crowdSfxEnabled}
+              crowdSfxVolume={appAudioSettings.crowdSfxVolume}
               autoDjDropMacrosEnabled={consoleState.autoDjDropMacrosEnabled !== false}
               onClose={() => setSettingsDrawerOpen(false)}
               onToggleStartupSound={(next) =>
@@ -5623,6 +5859,8 @@ export function StudioWorkspaceApp({
                 setAppAudioSettings((prev) => ({ ...prev, ambientMusicEnabled: next }));
               }}
               onChangeAmbientVolume={handleChangeAmbientVolume}
+              onToggleCrowdSfx={(next) => handleToggleCrowdSfx(next)}
+              onChangeCrowdSfxVolume={handleChangeCrowdSfxVolume}
               onToggleAutoDjDrops={(next) =>
                 handleChangeConsole({ autoDjDropMacrosEnabled: next })
               }

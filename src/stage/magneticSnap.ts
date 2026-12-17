@@ -55,7 +55,7 @@ export interface MagneticSnapSolveParams {
 
 const TRUSS_HALF_OUTER = 0.272;
 
-export function getPureStageDeckDims(
+function getPureStageDeckDims(
   type: BlockType,
   stageCfg?: Partial<StageBlockConfig>
 ): { w: number; h: number; d: number } | null {
@@ -83,7 +83,7 @@ export function getPureStageDeckDims(
   }
 }
 
-export function getPureLedWallDims(
+function getPureLedWallDims(
   type: BlockType,
   ledCfg?: Partial<LedWallConfig>
 ): { w: number; h: number; d: number } | null {
@@ -103,7 +103,7 @@ export function getPureLedWallDims(
   }
 }
 
-export function isStageDeckSnapType(type: BlockType): boolean {
+function isStageDeckSnapType(type: BlockType): boolean {
   return (
     type === 'stage_block' ||
     type === 'stage_catwalk_runway' ||
@@ -113,7 +113,7 @@ export function isStageDeckSnapType(type: BlockType): boolean {
   );
 }
 
-export function isLedMagneticSnapType(type: BlockType): boolean {
+function isLedMagneticSnapType(type: BlockType): boolean {
   return (
     type === 'led_wall' ||
     type === 'led_curved_wall' ||
@@ -123,11 +123,11 @@ export function isLedMagneticSnapType(type: BlockType): boolean {
   );
 }
 
-export function isRiggingMagneticSnapType(type: BlockType): boolean {
+function isRiggingMagneticSnapType(type: BlockType): boolean {
   return isTrussType(type) || type === 'stage_roof' || type === 'stage_side_scrim';
 }
 
-export function isSpeakerMagneticSnapType(type: BlockType): boolean {
+function isSpeakerMagneticSnapType(type: BlockType): boolean {
   return (
     type === 'line_array' ||
     type === 'subwoofer' ||
@@ -135,7 +135,7 @@ export function isSpeakerMagneticSnapType(type: BlockType): boolean {
   );
 }
 
-export function isSpeakerAnchorType(type: BlockType): boolean {
+function isSpeakerAnchorType(type: BlockType): boolean {
   return (
     isSpeakerMagneticSnapType(type) ||
     type === 'truss_flybar' ||
@@ -286,7 +286,7 @@ function getCoreTrussPorts(type: BlockType, trussLen: TrussSpanLength = 1): Magn
   }
 }
 
-export function getStageDeckMagneticPorts(
+function getStageDeckMagneticPorts(
   type: BlockType,
   stageCfg?: Partial<StageBlockConfig>
 ): MagneticPort[] {
@@ -332,7 +332,7 @@ export function getStageDeckMagneticPorts(
   return ports;
 }
 
-export function getLedMagneticPorts(
+function getLedMagneticPorts(
   type: BlockType,
   ledCfg?: Partial<LedWallConfig>
 ): MagneticPort[] {

@@ -32,23 +32,9 @@ export const RemoteDisplayCursorOverlay: React.FC<RemoteDisplayCursorOverlayProp
   const pieceLabel =
     CATALOG_ITEMS.find((item) => item.type === selectedBlockType)?.shortLabel ?? selectedBlockType;
 
-  const modeAccent =
-    controllerMode === 'fx_setup'
-      ? '#f59e0b'
-      : eraserMode
-      ? '#f43f5e'
-      : selectMode
-      ? '#38bdf8'
-      : '#22d3ee';
+  const modeAccent = eraserMode ? '#f43f5e' : selectMode ? '#38bdf8' : '#22d3ee';
 
-  const modeTag =
-    controllerMode === 'fx_setup'
-      ? 'FX Pick'
-      : eraserMode
-      ? 'Erase'
-      : selectMode
-      ? 'Select'
-      : pieceLabel;
+  const modeTag = eraserMode ? 'Erase' : selectMode ? 'Select' : pieceLabel;
 
   const coordText = hoverInfo?.coords
     ? `${hoverInfo.coords[0].toFixed(1)}, ${hoverInfo.coords[1].toFixed(1)}, ${hoverInfo.coords[2].toFixed(1)}`

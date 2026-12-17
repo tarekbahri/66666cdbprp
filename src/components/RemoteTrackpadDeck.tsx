@@ -802,14 +802,6 @@ export const RemoteTrackpadDeck: React.FC<RemoteTrackpadDeckProps> = ({
 
           <button
             type="button"
-            onClick={() => onChangeMode('fx_setup')}
-            className="h-7 px-2 rounded-md bg-slate-800 hover:bg-slate-700 border border-slate-700 text-[10.5px] font-display font-bold text-amber-300 cursor-pointer whitespace-nowrap shrink-0"
-          >
-            FX
-          </button>
-
-          <button
-            type="button"
             onClick={() => onChangeMode('console')}
             className="h-7 px-2.5 rounded-md bg-amber-500 hover:bg-amber-400 text-slate-950 text-[10.5px] font-display font-bold cursor-pointer whitespace-nowrap shrink-0"
           >

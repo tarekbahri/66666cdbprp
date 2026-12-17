@@ -33,7 +33,6 @@ export interface TranslationStrings {
 
   // TopBar
   navBuilder: string;
-  navFxSetup: string;
   navLiveConsole: string;
   powerOn: string;
   blackout: string;
@@ -59,8 +58,6 @@ export interface TranslationStrings {
   piecesBookSearchPlaceholder: string;
   piecesBookUseBtn: string;
   piecesBookEmpty: string;
-  card1Title: string;
-  card1Desc: string;
   card1Action: string;
   card2Action: string;
   card3Title: string;
@@ -274,8 +271,7 @@ const EN: TranslationStrings = {
   welcomeChimeReady: 'Futuristic chime & voice intro played',
 
   navBuilder: '1. BUILDER',
-  navFxSetup: '2. FX & RIG SETUP',
-  navLiveConsole: '3. LIVE CONSOLE',
+  navLiveConsole: '2. LIVE CONSOLE',
   powerOn: 'POWER ON',
   blackout: 'BLACKOUT',
   ambientMusic: 'Ambient Music',
@@ -299,11 +295,9 @@ const EN: TranslationStrings = {
   piecesBookSearchPlaceholder: 'Search pieces (line array, subwoofer, laser, truss...)',
   piecesBookUseBtn: 'Use in Builder',
   piecesBookEmpty: 'No equipment matches your filter.',
-  card1Title: '1. 3D Stage Builder',
-  card1Desc: 'Snap F34 trusses, LED walls, moving heads, KVANT lasers, DJ booths, pyro & crowd barriers.',
   card1Action: 'Open Builder',
   card2Action: 'Browse Stage Sets',
-  card3Title: '3. Live Console & Auto-DJ',
+  card3Title: '2. Live Console & Auto-DJ',
   card3Desc: 'Drive DMX faders, XY aim, heavy drops, or sync beats live from djay Pro via mic.',
   card3Action: 'Launch Live Console',
 
@@ -328,10 +322,10 @@ const EN: TranslationStrings = {
   guideIntro: 'Everything you need to design 3D stages and perform live alongside djay Pro or decks.',
   guideStep1Title: '1. Build or Load a Stage Rig',
   guideStep1Body: 'Use 1. BUILDER to snap trusses, LED walls, skulls, vases, movers, and lasers—or open Sets for Lost Lands, Mainstage Festival, Warehouse Rave, and Club Arena presets.',
-  guideStep2Title: '2. Calibrate Fixtures & LED Media',
-  guideStep2Body: 'Switch to 2. FX & RIG SETUP to align beam symmetry, set DMX patch addresses, audience laser safety horizons, or upload MP4/image loops for LED screens.',
+  guideStep2Title: '2. Calibrate Fixtures & LED Media (RFX)',
+  guideStep2Body: 'Click any laser, light, LED wall, or pyro unit in Builder and tap RFX next to it to align beam symmetry, DMX addresses, laser safety horizons, or MP4 loops.',
   guideStep3Title: '3. Perform Live & Auto-DJ Mic Sync',
-  guideStep3Body: 'In 3. LIVE CONSOLE, enable AUTO-DJ / MIC SYNC to sync movers, LEDs, and lasers to live speakers, adjust sensitivity, and fire Heavy Drops or pyro.',
+  guideStep3Body: 'In 2. LIVE CONSOLE, enable AUTO-DJ / MIC SYNC to sync movers, LEDs, and lasers to live speakers, adjust sensitivity, and fire Heavy Drops or pyro.',
   guideStep4Title: '4. Mobile Preview & Dual-Screen Pairing',
   guideStep4Body: 'On phones, toggle the 3D Stage Preview mini-window above your faders. For two devices, tap Dual Link to display borderless 3D on one screen and control from the other.',
   guideOpenSetsBtn: 'Open Festival Sets',
@@ -505,8 +499,7 @@ const FR: TranslationStrings = {
   welcomeChimeReady: 'Carillon et voix d’accueil joués',
 
   navBuilder: '1. CONSTRUCTEUR',
-  navFxSetup: '2. CONFIG FX & RIG',
-  navLiveConsole: '3. CONSOLE LIVE',
+  navLiveConsole: '2. CONSOLE LIVE',
   powerOn: 'ALIM ON',
   blackout: 'BLACKOUT',
   ambientMusic: 'Musique Ambiante',
@@ -530,11 +523,9 @@ const FR: TranslationStrings = {
   piecesBookSearchPlaceholder: 'Rechercher une pièce (line array, sub, laser, pont...)',
   piecesBookUseBtn: 'Utiliser dans le Studio',
   piecesBookEmpty: 'Aucun équipement ne correspond à votre recherche.',
-  card1Title: '1. Constructeur 3D',
-  card1Desc: 'Assemblez ponts F34, murs LED, lyres, lasers KVANT, régie DJ, pyro et barrières.',
   card1Action: 'Ouvrir Constructeur',
   card2Action: 'Choisir une Scène',
-  card3Title: '3. Console Live & Auto-DJ',
+  card3Title: '2. Console Live & Auto-DJ',
   card3Desc: 'Pilotez faders DMX, visée XY, Heavy Drops ou synchro micro depuis djay Pro.',
   card3Action: 'Lancer Console Live',
 
@@ -559,10 +550,10 @@ const FR: TranslationStrings = {
   guideIntro: 'Tout pour bâtir vos scènes 3D et jouer en direct avec djay Pro ou vos platines.',
   guideStep1Title: '1. Construire ou Charger une Scène',
   guideStep1Body: 'Utilisez 1. CONSTRUCTEUR pour placer truss, écrans LED, crânes, vases et lasers, ou ouvrez Scènes pour Lost Lands, Mainstage Festival et Rave Entrepôt.',
-  guideStep2Title: '2. Calibrer Projecteurs & Médias LED',
-  guideStep2Body: 'Passez à 2. CONFIG FX & RIG pour aligner les faisceaux, adresses DMX, horizon de sécurité laser public ou vidéos MP4 sur mur LED.',
+  guideStep2Title: '2. Calibrer Projecteurs & Médias LED (RFX)',
+  guideStep2Body: 'Sélectionnez un laser, projecteur, mur LED ou effet pyro et cliquez sur RFX pour régler faisceaux, adresses DMX, sécurité laser ou vidéos MP4.',
   guideStep3Title: '3. Performance Live & Synchro Auto-DJ',
-  guideStep3Body: 'Dans 3. CONSOLE LIVE, activez AUTO-DJ / MIC SYNC pour synchroniser lyres, LED et lasers sur vos enceintes, régler la sensibilité et lancer les drops.',
+  guideStep3Body: 'Dans 2. CONSOLE LIVE, activez AUTO-DJ / MIC SYNC pour synchroniser lyres, LED et lasers sur vos enceintes, régler la sensibilité et lancer les drops.',
   guideStep4Title: '4. Aperçu Mobile & Double Écran',
   guideStep4Body: 'Sur mobile, ouvrez la mini-fenêtre Aperçu Scène 3D au-dessus des faders. Sur deux appareils, utilisez Double Écran pour un affichage 3D pur.',
   guideOpenSetsBtn: 'Ouvrir les Scènes',
@@ -736,8 +727,7 @@ const DE: TranslationStrings = {
   welcomeChimeReady: 'Start-Klang & Sprachbegrüßung abgespielt',
 
   navBuilder: '1. BAUKASTEN',
-  navFxSetup: '2. FX & RIG-SETUP',
-  navLiveConsole: '3. LIVE-KONSOLE',
+  navLiveConsole: '2. LIVE-KONSOLE',
   powerOn: 'STROM EIN',
   blackout: 'BLACKOUT',
   ambientMusic: 'Ambient-Musik',
@@ -761,11 +751,9 @@ const DE: TranslationStrings = {
   piecesBookSearchPlaceholder: 'Teile suchen (Line Array, Subwoofer, Laser, Truss...)',
   piecesBookUseBtn: 'Im Baukasten nutzen',
   piecesBookEmpty: 'Keine Geräte entsprechen dem Filter.',
-  card1Title: '1. 3D-Bühnen-Baukasten',
-  card1Desc: 'Platziere F34-Traversen, LED-Wände, Moving Heads, KVANT-Laser, DJ-Booths & Pyro.',
   card1Action: 'Baukasten öffnen',
   card2Action: 'Bühnen durchsuchen',
-  card3Title: '3. Live-Konsole & Auto-DJ',
+  card3Title: '2. Live-Konsole & Auto-DJ',
   card3Desc: 'Steuere DMX-Fader, XY-Aim, Heavy Drops oder Mikrofon-Beat-Sync live mit djay Pro.',
   card3Action: 'Live-Konsole starten',
 
@@ -790,10 +778,10 @@ const DE: TranslationStrings = {
   guideIntro: 'Alles für den schnellen Start mit 3D-Bühnenbau und Live-Sync neben djay Pro.',
   guideStep1Title: '1. Bühne bauen oder Festival-Preset laden',
   guideStep1Body: 'Nutze 1. BAUKASTEN für Traversen, LEDs, Schädel, Vasen und Laser – oder wähle unter Sets sofort Lost Lands, Mainstage Festival oder Warehouse Rave.',
-  guideStep2Title: '2. Scheinwerfer & LED-Medien kalibrieren',
-  guideStep2Body: 'Unter 2. FX & RIG-SETUP kannst du Strahlsymmetrie, DMX-Adressen, Publikums-Schutzzonen oder eigene MP4-Videos für LED-Wände einstellen.',
+  guideStep2Title: '2. Scheinwerfer & LED-Medien kalibrieren (RFX)',
+  guideStep2Body: 'Wähle im Baukasten einen Laser, Scheinwerfer, eine LED-Wand oder Pyro aus und klicke auf RFX, um Strahlwinkel, DMX, Laser-Schutzzonen oder MP4-Videos einzustellen.',
   guideStep3Title: '3. Live-Show & Auto-DJ Mikrofon-Sync',
-  guideStep3Body: 'Aktiviere in 3. LIVE-KONSOLE AUTO-DJ / MIC SYNC, damit Moving Heads, LEDs & Laser exakt zum Bass reagieren und Heavy Drops zünden.',
+  guideStep3Body: 'Aktiviere in 2. LIVE-KONSOLE AUTO-DJ / MIC SYNC, damit Moving Heads, LEDs & Laser exakt zum Bass reagieren und Heavy Drops zünden.',
   guideStep4Title: '4. Mobile 3D-Vorschau & Dual-Screen',
   guideStep4Body: 'Auf dem Smartphone zeigt die klappbare 3D-Vorschau oben das Bühnenbild. Mit Dual-Link steuerst du einen zweiten Bildschirm kabellos.',
   guideOpenSetsBtn: 'Festival-Sets öffnen',
@@ -967,8 +955,7 @@ const AR: TranslationStrings = {
   welcomeChimeReady: 'تم تشغيل موسيقى الترحيب بنجاح',
 
   navBuilder: '1. البناء',
-  navFxSetup: '2. إعداد الليزر',
-  navLiveConsole: '3. الكونسول المباشر',
+  navLiveConsole: '2. الكونسول المباشر',
   powerOn: 'تشغيل العرض',
   blackout: 'إطفاء كامل',
   ambientMusic: 'موسيقى هادئة',
@@ -992,11 +979,9 @@ const AR: TranslationStrings = {
   piecesBookSearchPlaceholder: 'ابحث عن قطعة (باف، سبوفر، ليزر، تراس...)',
   piecesBookUseBtn: 'استعمل في البناء',
   piecesBookEmpty: 'لا توجد قطعة تطابق البحث الحالي.',
-  card1Title: '1. مصمّم المسرح 3D',
-  card1Desc: 'ركّب هياكل Truss وشاشات LED وليزرات ومرايا وأجهزة DJ حقيقية وألعاب نارية بسهولة.',
   card1Action: 'افتح البناء',
   card2Action: 'تصفح المسارح',
-  card3Title: '3. الكونسول المباشر وAuto-DJ',
+  card3Title: '2. الكونسول المباشر وAuto-DJ',
   card3Desc: 'تحكّم في الـ Faders وتوجيه الأشعة والدروب وأساور الجمهور أو زامن الإيقاع عبر الميكروفون.',
   card3Action: 'شغّل الكونسول',
 
@@ -1021,8 +1006,8 @@ const AR: TranslationStrings = {
   guideIntro: 'كل ما تحتاجه لتصميم مسرح احترافي وتقديم عرض حي متكامل على الحاسوب أو الآيباد أو الهاتف.',
   guideStep1Title: '1. ابنِ مسرحك أو اختر قالب جاهز',
   guideStep1Body: 'استخدم وضع البناء لتركيب هياكل Truss وشاشات LED وليزرات ومرايا عاكسة ومنصات، واختر الأرضية والمحيط الخارجي والغروب.',
-  guideStep2Title: '2. عاير الليزر وشاشات الفيديو',
-  guideStep2Body: 'انتقل لإعداد الليزر لضبط التناظر، إيقاف الليزر على الأجسام الصلبة، أفق الأمان للجمهور، أو رفع فيديوهات MP4 للشاشات.',
+  guideStep2Title: '2. عاير الليزر وشاشات الفيديو (RFX)',
+  guideStep2Body: 'اضغط على أي ليزر أو إضاءة أو شاشة LED أو مؤثرات نارية في وضع البناء ثم على زر RFX بجانبها لضبط التناظر وعناوين DMX وأفق الأمان أو رفع فيديوهات MP4.',
   guideStep3Title: '3. قدّم العرض المباشر',
   guideStep3Body: 'في الكونسول المباشر، فعّل Auto-DJ أو اضغط Tap BPM وأطلق الألعاب النارية وشلال الشرارات وأساور الجمهور المضيئة.',
   guideStep4Title: '4. مشاركة المسرح والربط بشاشتين',

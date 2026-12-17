@@ -4,6 +4,7 @@ import {
   getArenaFloorPreset,
   getArenaSkyMood,
   type ArenaFloorId,
+  type ArenaFloorPreset,
   type ArenaSkyMoodId,
 } from '../types/stage';
 import {
@@ -30,6 +31,45 @@ export interface StageEnvironmentHandle {
   setHasSurrounding: (active: boolean) => void;
   update: (time: number) => void;
   dispose: () => void;
+}
+
+export interface FloorSurfaceProperties {
+  roughness: number;
+  metalness: number;
+  envMapIntensity: number;
+  specularIntensity: number;
+  reflectivity: number;
+  useRoughnessMap: boolean;
+}
+
+/**
+ * Resolves floor material PBR reflection/specular settings.
+ * In Builder Mode (studioDaylightActive), forces a completely matte, zero-specular
+ * surface so overhead studio lights and RoomEnvironment never cast bright white
+ * glare hotspots across the terrain when no stage show lighting is active.
+ */
+export function resolveFloorSurfaceProperties(
+  preset: Pick<ArenaFloorPreset, 'roughness' | 'metalness' | 'envMapIntensity'>,
+  studioDaylightActive: boolean
+): FloorSurfaceProperties {
+  if (studioDaylightActive) {
+    return {
+      roughness: 1.0,
+      metalness: 0.0,
+      envMapIntensity: 0.0,
+      specularIntensity: 0.0,
+      reflectivity: 0.0,
+      useRoughnessMap: false,
+    };
+  }
+  return {
+    roughness: preset.roughness,
+    metalness: preset.metalness,
+    envMapIntensity: preset.envMapIntensity,
+    specularIntensity: 1.0,
+    reflectivity: 0.5,
+    useRoughnessMap: true,
+  };
 }
 
 export function buildStageEnvironment(
@@ -60,6 +100,7 @@ export function buildStageEnvironment(
 
   const initPreset = getArenaFloorPreset(initialFloor);
   const initTextures = getOrCreateFloorTextures(initialFloor);
+  const initSurface = resolveFloorSurfaceProperties(initPreset, false);
 
   // 1. Dynamic Procedural PBR Arena Ground Floor (840m x 840m expanse with true-to-life 1:1 physical UV scale)
   const floorSize = 840;
@@ -70,15 +111,17 @@ export function buildStageEnvironment(
     uvAttr.setXY(i, uvAttr.getX(i) * uvScale, uvAttr.getY(i) * uvScale);
   }
   uvAttr.needsUpdate = true;
-  const floorMat = new THREE.MeshStandardMaterial({
+  const floorMat = new THREE.MeshPhysicalMaterial({
     color: 0xffffff,
     map: initTextures.map,
-    roughnessMap: initTextures.roughnessMap,
+    roughnessMap: initSurface.useRoughnessMap ? initTextures.roughnessMap : null,
     bumpMap: initTextures.bumpMap,
     bumpScale: initPreset.bumpScale,
-    roughness: initPreset.roughness,
-    metalness: initPreset.metalness,
-    envMapIntensity: initPreset.envMapIntensity,
+    roughness: initSurface.roughness,
+    metalness: initSurface.metalness,
+    envMapIntensity: initSurface.envMapIntensity,
+    specularIntensity: initSurface.specularIntensity,
+    reflectivity: initSurface.reflectivity,
     polygonOffset: true,
     polygonOffsetFactor: 2,
     polygonOffsetUnits: 2,
@@ -301,26 +344,35 @@ export function buildStageEnvironment(
       studioDaylightActive = enabled;
       studioTexturedFloorActive = nextTextured;
       if (enabled && !nextTextured) {
+        const cadSurface = resolveFloorSurfaceProperties(
+          { roughness: 1.0, metalness: 0.0, envMapIntensity: 0.0 },
+          true
+        );
         floorMat.map = null;
         floorMat.roughnessMap = null;
         floorMat.bumpMap = null;
         floorMat.color.setHex(STUDIO_DAYLIGHT_FLOOR_HEX);
-        floorMat.roughness = 0.88;
-        floorMat.metalness = 0.04;
-        floorMat.envMapIntensity = 0.45;
+        floorMat.roughness = cadSurface.roughness;
+        floorMat.metalness = cadSurface.metalness;
+        floorMat.envMapIntensity = cadSurface.envMapIntensity;
+        floorMat.specularIntensity = cadSurface.specularIntensity;
+        floorMat.reflectivity = cadSurface.reflectivity;
         floorMat.needsUpdate = true;
         isWaterAnimated = false;
       } else {
         const preset = getArenaFloorPreset(activeFloorId);
         const tex = getOrCreateFloorTextures(activeFloorId);
+        const surface = resolveFloorSurfaceProperties(preset, studioDaylightActive);
         floorMat.color.setHex(0xffffff);
         floorMat.map = tex.map;
-        floorMat.roughnessMap = tex.roughnessMap;
+        floorMat.roughnessMap = surface.useRoughnessMap ? tex.roughnessMap : null;
         floorMat.bumpMap = tex.bumpMap;
         floorMat.bumpScale = preset.bumpScale;
-        floorMat.roughness = preset.roughness;
-        floorMat.metalness = preset.metalness;
-        floorMat.envMapIntensity = preset.envMapIntensity;
+        floorMat.roughness = surface.roughness;
+        floorMat.metalness = surface.metalness;
+        floorMat.envMapIntensity = surface.envMapIntensity;
+        floorMat.specularIntensity = surface.specularIntensity;
+        floorMat.reflectivity = surface.reflectivity;
         floorMat.needsUpdate = true;
         isWaterAnimated = Boolean(preset.animatedWater);
       }
@@ -334,14 +386,17 @@ export function buildStageEnvironment(
       }
       const preset = getArenaFloorPreset(presetId);
       const tex = getOrCreateFloorTextures(presetId);
+      const surface = resolveFloorSurfaceProperties(preset, studioDaylightActive);
       floorMat.color.setHex(0xffffff);
       floorMat.map = tex.map;
-      floorMat.roughnessMap = tex.roughnessMap;
+      floorMat.roughnessMap = surface.useRoughnessMap ? tex.roughnessMap : null;
       floorMat.bumpMap = tex.bumpMap;
       floorMat.bumpScale = preset.bumpScale;
-      floorMat.roughness = preset.roughness;
-      floorMat.metalness = preset.metalness;
-      floorMat.envMapIntensity = preset.envMapIntensity;
+      floorMat.roughness = surface.roughness;
+      floorMat.metalness = surface.metalness;
+      floorMat.envMapIntensity = surface.envMapIntensity;
+      floorMat.specularIntensity = surface.specularIntensity;
+      floorMat.reflectivity = surface.reflectivity;
       floorMat.needsUpdate = true;
       isWaterAnimated = Boolean(preset.animatedWater);
       if (!isWaterAnimated) {

@@ -99,6 +99,7 @@ import {
   createAdaptiveQualityState,
   detectDevicePerformanceProfile,
   shouldKeepLoopAwake,
+  shouldSkipFrameForTargetFps,
   stepAdaptiveQualityState,
 } from './renderScheduler';
 import { useI18n } from '../i18n/I18nContext';
@@ -843,11 +844,14 @@ export const StageCanvas: React.FC<StageCanvasProps> = ({
     const width = Math.max(1, Math.round(initRect.width || container.clientWidth || window.innerWidth));
     const height = Math.max(1, Math.round(initRect.height || container.clientHeight || window.innerHeight));
 
+    const isMobileHint =
+      typeof navigator !== 'undefined' &&
+      /Android|iPhone|iPad|iPod|Mobile/i.test(navigator.userAgent || '');
     let renderer: THREE.WebGLRenderer;
     try {
       renderer = new THREE.WebGLRenderer({
         antialias: false,
-        powerPreference: isSoftwareGl ? 'default' : 'high-performance',
+        powerPreference: isSoftwareGl || isMobileHint ? 'default' : 'high-performance',
       });
     } catch {
       try {
@@ -1175,7 +1179,8 @@ export const StageCanvas: React.FC<StageCanvasProps> = ({
     const stageEnv = buildStageEnvironment(
       deviceProfile.maxAnisotropy,
       appliedFloorPreset,
-      appliedSkyMood
+      appliedSkyMood,
+      deviceProfile.useFloorDetailMaps
     );
     scene.add(stageEnv.group);
 
@@ -1240,13 +1245,10 @@ export const StageCanvas: React.FC<StageCanvasProps> = ({
     flameWashLight.position.set(0, 3.6, 1.4);
     const ledWallBounce = new THREE.PointLight(0x00f0ff, 0, 34, 1.3);
     ledWallBounce.position.set(0, 3.8, -3.5);
-    scene.add(
-      focalTrussBounce,
-      stageBounceHemi,
-      crowdStageWash,
-      flameWashLight,
-      ledWallBounce
-    );
+    scene.add(focalTrussBounce, stageBounceHemi, crowdStageWash);
+    if (!deviceProfile.reducedPointLights) {
+      scene.add(flameWashLight, ledWallBounce);
+    }
 
     const glowTexture = createGlowSpriteTexture();
 
@@ -1340,8 +1342,12 @@ export const StageCanvas: React.FC<StageCanvasProps> = ({
       }
     }
 
-    const instancedBatcher = createInstancedStageBatcher(scene);
-    const arenaFx = createArenaFxSystems(scene, glowTexture);
+    const instancedBatcher = createInstancedStageBatcher(scene, {
+      crowdDensityRatio: deviceProfile.crowdDensityRatio,
+    });
+    const arenaFx = createArenaFxSystems(scene, glowTexture, {
+      reducedPointLights: deviceProfile.reducedPointLights,
+    });
     const hitSpotPool = createLaserHitSpotPool(scene, glowTexture);
     const bounceBeamPool = createLaserBounceBeamPool(scene);
     const proAtmo = createProAtmosphereFx(scene, glowTexture);
@@ -2446,6 +2452,14 @@ export const StageCanvas: React.FC<StageCanvasProps> = ({
 
       const nowPerfMs = performance.now();
       const rawDeltaMs = nowPerfMs - prevPerfMs;
+      if (
+        !isSoftwareGl &&
+        !pendingSnapshot &&
+        shouldSkipFrameForTargetFps(rawDeltaMs, deviceProfile.targetFps)
+      ) {
+        frameId = requestAnimationFrame(tick);
+        return;
+      }
       prevPerfMs = nowPerfMs;
       const adaptiveStep = stepAdaptiveQualityState(adaptiveGfx, rawDeltaMs, {
         isSoftwareGl,
@@ -2603,10 +2617,10 @@ export const StageCanvas: React.FC<StageCanvasProps> = ({
           const canShadow =
             !isSoftwareGl &&
             !adaptiveGfx.shadowsBypassed &&
-            deviceProfile.tier !== 'low_mobile' &&
+            !deviceProfile.isMobile &&
             (lightingCfg.allowStudioShadows || gfxPreset.enableShadows);
           allowBlockShadows = canShadow;
-          if (!isSoftwareGl && deviceProfile.tier !== 'low_mobile') {
+          if (!isSoftwareGl && !deviceProfile.isMobile) {
             renderer.shadowMap.enabled = canShadow;
             renderer.shadowMap.type = THREE.PCFSoftShadowMap;
             stageShadowKey.castShadow = canShadow;
@@ -3485,7 +3499,7 @@ export const StageCanvas: React.FC<StageCanvasProps> = ({
           }
           const allowShadows =
             !adaptiveGfx.shadowsBypassed &&
-            deviceProfile.tier !== 'low_mobile' &&
+            !deviceProfile.isMobile &&
             (lightingCfg.allowStudioShadows || gfxPreset.enableShadows);
           allowBlockShadows = allowShadows;
           renderer.shadowMap.enabled = allowShadows;
@@ -3505,7 +3519,7 @@ export const StageCanvas: React.FC<StageCanvasProps> = ({
       const showLive = cState.masterPower && !cState.momentaryBlackoutHold;
       if (
         !adaptiveGfx.fogBypassed &&
-        deviceProfile.tier !== 'low_mobile' &&
+        !deviceProfile.isMobile &&
         gfxPreset.enableGroundFog &&
         cState.hazeDensity > 0.05 &&
         showLive
@@ -3674,7 +3688,7 @@ export const StageCanvas: React.FC<StageCanvasProps> = ({
           if (!disposed && !pausedRef.current && !contextLost && !loopRunning) {
             startLoop();
           }
-        }, 160);
+        }, deviceProfile.idleWakeIntervalMs);
       } else {
         frameId = requestAnimationFrame(tick);
       }

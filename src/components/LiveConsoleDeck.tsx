@@ -26,6 +26,7 @@ import {
   Radio,
   RefreshCw,
   Save,
+  Settings,
   Smartphone,
   Sparkles,
   Speaker,
@@ -58,17 +59,20 @@ import {
   type ControlSystemId,
   type ControllerSoundOutput,
   type CueSnapshot,
-  type DmxGroupId,
+  type FixtureCalibration,
   type LaserColorBankId,
   type LaserPattern,
   type LedMediaState,
   type LedWallColorBankId,
   type LedWallConfig,
   type VjStreamStatus,
+  type VoxelBlock,
 } from '../types/stage';
 import { HOME_AIM_RESET_PATCH } from '../stage/fxSetupHelpers';
+import { ensureDmxGroupsActiveMap, resolveDmxGroupDefs } from '../stage/dmxGroups';
 import { computeTapTempoBpm } from '../stage/laserOcclusion';
 import type { DualConnectionStatus, DualScreenRole } from '../sync/DualScreenPeer';
+import { DmxGroupManagerModal } from './DmxGroupManagerModal';
 
 interface LiveConsoleDeckProps {
   consoleState: ConsoleState;
@@ -133,6 +137,8 @@ interface LiveConsoleDeckProps {
   onOpenMidi?: () => void;
   onOpenRecorder?: () => void;
   isRecording?: boolean;
+  blocks?: VoxelBlock[];
+  onBatchUpdateBlockCalibrations?: (updates: Record<string, Partial<FixtureCalibration>>) => void;
 }
 
 const LASER_PATTERNS: Array<{
@@ -187,38 +193,6 @@ const LED_COLOR_SWATCHES: LedWallColorBankId[] = [
   'pure_white',
   'gold',
   'rgb_spectrum',
-];
-
-const DMX_CHANNELS: Array<{
-  id: DmxGroupId;
-  btnNum: 1 | 2 | 3 | 4;
-  dotClass: string;
-  activeClass: string;
-}> = [
-  {
-    id: 'A',
-    btnNum: 1,
-    dotClass: 'bg-sky-600',
-    activeClass: 'bg-sky-600 border-sky-700 text-white shadow-xs',
-  },
-  {
-    id: 'B',
-    btnNum: 2,
-    dotClass: 'bg-amber-500',
-    activeClass: 'bg-amber-500 border-amber-600 text-white shadow-xs',
-  },
-  {
-    id: 'C',
-    btnNum: 3,
-    dotClass: 'bg-emerald-600',
-    activeClass: 'bg-emerald-600 border-emerald-700 text-white shadow-xs',
-  },
-  {
-    id: 'D',
-    btnNum: 4,
-    dotClass: 'bg-fuchsia-600',
-    activeClass: 'bg-fuchsia-600 border-fuchsia-700 text-white shadow-xs',
-  },
 ];
 
 function formatTime(sec: number): string {
@@ -427,8 +401,12 @@ export const LiveConsoleDeck: React.FC<LiveConsoleDeckProps> = ({
   onOpenMidi,
   onOpenRecorder,
   isRecording = false,
+  blocks = [],
+  onBatchUpdateBlockCalibrations,
 }) => {
   const { t } = useI18n();
+  const [dmxManagerOpen, setDmxManagerOpen] = useState(false);
+  const dmxGroupDefs = resolveDmxGroupDefs(consoleState);
   const sectionRef = useRef<HTMLElement | null>(null);
   const padRef = useRef<HTMLDivElement | null>(null);
   const dotRef = useRef<HTMLDivElement | null>(null);
@@ -1741,38 +1719,52 @@ export const LiveConsoleDeck: React.FC<LiveConsoleDeckProps> = ({
                 </button>
               </div>
 
-              <div className="grid grid-cols-4 gap-0.5 sm:gap-1">
-                {DMX_CHANNELS.map((ch) => {
+              <div className="flex flex-wrap items-center gap-0.5 sm:gap-1">
+                {dmxGroupDefs.map((ch) => {
                   const isOn = consoleState.dmxGroups ? consoleState.dmxGroups[ch.id] !== false : true;
                   return (
-                      <button
-                        key={ch.id}
-                        type="button"
-                        aria-pressed={isOn}
-                        title={`Button ${ch.btnNum} (Channel ${ch.id})`}
-                        onClick={() =>
-                          onChangeConsole({
-                            dmxGroups: {
-                              ...consoleState.dmxGroups,
-                              [ch.id]: !isOn,
-                            },
-                          })
-                        }
-                        className={`min-h-[16px] sm:min-h-[19px] px-1 py-0.5 rounded border text-[7.5px] sm:text-[8px] font-display font-bold tracking-wide uppercase flex items-center justify-center gap-1 cursor-pointer transition-colors ${
-                          isOn
-                            ? ch.activeClass
-                            : 'bg-slate-100 border-slate-200 text-slate-500 hover:text-slate-800'
-                        }`}
-                      >
-                        <span
-                          className={`w-1.5 h-1.5 rounded-full shrink-0 ${
-                            isOn ? 'bg-white' : 'bg-slate-300'
-                          }`}
-                        />
-                        <span>Btn {ch.btnNum}</span>
-                      </button>
+                    <button
+                      key={ch.id}
+                      type="button"
+                      aria-pressed={isOn}
+                      title={`${ch.label} (${ch.id})`}
+                      style={
+                        isOn
+                          ? { backgroundColor: ch.color, borderColor: ch.color }
+                          : undefined
+                      }
+                      onClick={() =>
+                        onChangeConsole({
+                          dmxGroups: {
+                            ...ensureDmxGroupsActiveMap(dmxGroupDefs, consoleState.dmxGroups),
+                            [ch.id]: !isOn,
+                          },
+                        })
+                      }
+                      className={`min-h-[18px] sm:min-h-[20px] flex-1 min-w-[54px] px-1.5 py-0.5 rounded border text-[7.5px] sm:text-[8px] font-display font-bold tracking-wide flex items-center justify-center gap-1 cursor-pointer transition-colors ${
+                        isOn
+                          ? 'text-white shadow-xs'
+                          : 'bg-slate-100 border-slate-200 text-slate-500 hover:text-slate-800'
+                      }`}
+                    >
+                      <span
+                        className="w-1.5 h-1.5 rounded-full shrink-0"
+                        style={{ backgroundColor: isOn ? '#ffffff' : ch.color }}
+                      />
+                      <span className="truncate">{ch.label}</span>
+                    </button>
                   );
                 })}
+                <button
+                  type="button"
+                  data-testid="console-manage-dmx-groups-btn"
+                  onClick={() => setDmxManagerOpen(true)}
+                  title="Manage DMX Groups"
+                  aria-label="Manage DMX Groups"
+                  className="min-h-[18px] sm:min-h-[20px] w-6 shrink-0 rounded border bg-slate-100 hover:bg-sky-50 border-slate-200 hover:border-sky-300 text-slate-600 hover:text-sky-700 flex items-center justify-center cursor-pointer"
+                >
+                  <Settings className="w-3 h-3" />
+                </button>
               </div>
             </div>
           </div>
@@ -2778,6 +2770,14 @@ export const LiveConsoleDeck: React.FC<LiveConsoleDeckProps> = ({
           </div>
         </div>
       </div>
+      <DmxGroupManagerModal
+        open={dmxManagerOpen}
+        blocks={blocks}
+        consoleState={consoleState}
+        onClose={() => setDmxManagerOpen(false)}
+        onChangeConsole={onChangeConsole}
+        onBatchUpdateBlockCalibrations={onBatchUpdateBlockCalibrations}
+      />
     </section>
   );
 };

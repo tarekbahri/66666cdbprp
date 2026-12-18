@@ -75,7 +75,8 @@ export function resolveFloorSurfaceProperties(
 export function buildStageEnvironment(
   maxAnisotropy: number,
   initialFloor: ArenaFloorId = 'arena_marley',
-  initialSky: ArenaSkyMoodId = 'night'
+  initialSky: ArenaSkyMoodId = 'night',
+  useDetailMaps = true
 ): StageEnvironmentHandle {
   const group = new THREE.Group();
   const disposables: Array<{ dispose: () => void }> = [];
@@ -111,17 +112,15 @@ export function buildStageEnvironment(
     uvAttr.setXY(i, uvAttr.getX(i) * uvScale, uvAttr.getY(i) * uvScale);
   }
   uvAttr.needsUpdate = true;
-  const floorMat = new THREE.MeshPhysicalMaterial({
+  const floorMat = new THREE.MeshStandardMaterial({
     color: 0xffffff,
     map: initTextures.map,
-    roughnessMap: initSurface.useRoughnessMap ? initTextures.roughnessMap : null,
-    bumpMap: initTextures.bumpMap,
-    bumpScale: initPreset.bumpScale,
+    roughnessMap: useDetailMaps && initSurface.useRoughnessMap ? initTextures.roughnessMap : null,
+    bumpMap: useDetailMaps ? initTextures.bumpMap : null,
+    bumpScale: useDetailMaps ? initPreset.bumpScale : 0,
     roughness: initSurface.roughness,
     metalness: initSurface.metalness,
     envMapIntensity: initSurface.envMapIntensity,
-    specularIntensity: initSurface.specularIntensity,
-    reflectivity: initSurface.reflectivity,
     polygonOffset: true,
     polygonOffsetFactor: 2,
     polygonOffsetUnits: 2,
@@ -355,8 +354,6 @@ export function buildStageEnvironment(
         floorMat.roughness = cadSurface.roughness;
         floorMat.metalness = cadSurface.metalness;
         floorMat.envMapIntensity = cadSurface.envMapIntensity;
-        floorMat.specularIntensity = cadSurface.specularIntensity;
-        floorMat.reflectivity = cadSurface.reflectivity;
         floorMat.needsUpdate = true;
         isWaterAnimated = false;
       } else {
@@ -365,14 +362,12 @@ export function buildStageEnvironment(
         const surface = resolveFloorSurfaceProperties(preset, studioDaylightActive);
         floorMat.color.setHex(0xffffff);
         floorMat.map = tex.map;
-        floorMat.roughnessMap = surface.useRoughnessMap ? tex.roughnessMap : null;
-        floorMat.bumpMap = tex.bumpMap;
-        floorMat.bumpScale = preset.bumpScale;
+        floorMat.roughnessMap = useDetailMaps && surface.useRoughnessMap ? tex.roughnessMap : null;
+        floorMat.bumpMap = useDetailMaps ? tex.bumpMap : null;
+        floorMat.bumpScale = useDetailMaps ? preset.bumpScale : 0;
         floorMat.roughness = surface.roughness;
         floorMat.metalness = surface.metalness;
         floorMat.envMapIntensity = surface.envMapIntensity;
-        floorMat.specularIntensity = surface.specularIntensity;
-        floorMat.reflectivity = surface.reflectivity;
         floorMat.needsUpdate = true;
         isWaterAnimated = Boolean(preset.animatedWater);
       }
@@ -389,14 +384,12 @@ export function buildStageEnvironment(
       const surface = resolveFloorSurfaceProperties(preset, studioDaylightActive);
       floorMat.color.setHex(0xffffff);
       floorMat.map = tex.map;
-      floorMat.roughnessMap = surface.useRoughnessMap ? tex.roughnessMap : null;
-      floorMat.bumpMap = tex.bumpMap;
-      floorMat.bumpScale = preset.bumpScale;
+      floorMat.roughnessMap = useDetailMaps && surface.useRoughnessMap ? tex.roughnessMap : null;
+      floorMat.bumpMap = useDetailMaps ? tex.bumpMap : null;
+      floorMat.bumpScale = useDetailMaps ? preset.bumpScale : 0;
       floorMat.roughness = surface.roughness;
       floorMat.metalness = surface.metalness;
       floorMat.envMapIntensity = surface.envMapIntensity;
-      floorMat.specularIntensity = surface.specularIntensity;
-      floorMat.reflectivity = surface.reflectivity;
       floorMat.needsUpdate = true;
       isWaterAnimated = Boolean(preset.animatedWater);
       if (!isWaterAnimated) {

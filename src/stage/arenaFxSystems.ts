@@ -180,10 +180,16 @@ const _colPyroCore = new THREE.Color(0xfff7d1);
 const _colPyroMid = new THREE.Color(0xff7b14);
 const _colPyroTip = new THREE.Color(0xc91a00);
 
+export interface ArenaFxOptions {
+  reducedPointLights?: boolean;
+}
+
 export function createArenaFxSystems(
   scene: THREE.Scene,
-  glowTexture: THREE.Texture
+  glowTexture: THREE.Texture,
+  options?: ArenaFxOptions
 ): ArenaFxSystems {
+  const reducedPointLights = options?.reducedPointLights ?? false;
   const smokeTex = createSmokeCloudTexture();
 
   // =========================================================================
@@ -538,6 +544,7 @@ export function createArenaFxSystems(
   scene.add(fwSmokePoints);
 
   let fwSmokeCursor = 0;
+  let fwSmokeActiveHint = false;
   const spawnBurstSmoke = (
     x: number,
     y: number,
@@ -554,6 +561,7 @@ export function createArenaFxSystems(
     const idx = fwSmokeCursor;
     fwSmokeCursor = (fwSmokeCursor + 1) % FW_SMOKE_COUNT;
     fwsActive[idx] = 1;
+    fwSmokeActiveHint = true;
     fwsPos[idx * 3] = x;
     fwsPos[idx * 3 + 1] = y;
     fwsPos[idx * 3 + 2] = z;
@@ -575,10 +583,14 @@ export function createArenaFxSystems(
 
   const fireworkSkyLight = new THREE.PointLight(0xffd275, 0, 110, 1.0);
   fireworkSkyLight.position.set(0, 20, -14);
-  scene.add(fireworkSkyLight);
+  if (!reducedPointLights) {
+    scene.add(fireworkSkyLight);
+  }
 
+  let fwActiveHint = false;
   let fwCursor = 0;
   const allocParticle = (): number => {
+    fwActiveHint = true;
     for (let step = 0; step < FW_MAX_PARTICLES; step++) {
       const idx = (fwCursor + step) % FW_MAX_PARTICLES;
       if (fwKind[idx] === 0) {
@@ -1652,14 +1664,16 @@ export function createArenaFxSystems(
         if (pendingShells[i].delay <= 0) {
           spawnRocket(pendingShells[i]);
           pendingShells.splice(i, 1);
+          fwActiveHint = true;
         }
       }
 
       let anyFwActive = false;
       let streakCount = 0;
-      for (let i = 0; i < FW_MAX_PARTICLES; i++) {
-        const kind = fwKind[i];
-        if (kind === 0) continue;
+      if (fwActiveHint) {
+        for (let i = 0; i < FW_MAX_PARTICLES; i++) {
+          const kind = fwKind[i];
+          if (kind === 0) continue;
 
         fwAge[i] += dt;
         const age = fwAge[i];
@@ -1915,7 +1929,9 @@ export function createArenaFxSystems(
           fwSize[i] = fwBaseSize[i] * (1 - lifeNorm * 0.48);
           anyFwActive = true;
         }
+        }
       }
+      fwActiveHint = anyFwActive;
 
       fwPoints.visible = anyFwActive;
       if (anyFwActive) {
@@ -1935,28 +1951,31 @@ export function createArenaFxSystems(
 
       // Update lingering illuminated firework detonation smoke
       let anyFwSmoke = false;
-      for (let i = 0; i < FW_SMOKE_COUNT; i++) {
-        if (!fwsActive[i]) continue;
-        fwsAge[i] += dt;
-        if (fwsAge[i] >= fwsMaxAge[i]) {
-          fwsActive[i] = 0;
-          fwsAlpha[i] = 0;
-          continue;
+      if (fwSmokeActiveHint) {
+        for (let i = 0; i < FW_SMOKE_COUNT; i++) {
+          if (!fwsActive[i]) continue;
+          fwsAge[i] += dt;
+          if (fwsAge[i] >= fwsMaxAge[i]) {
+            fwsActive[i] = 0;
+            fwsAlpha[i] = 0;
+            continue;
+          }
+          const ln = fwsAge[i] / fwsMaxAge[i];
+          const drag = Math.exp(-0.55 * dt);
+          fwsVx[i] *= drag;
+          fwsVy[i] = fwsVy[i] * drag + 0.08 * dt;
+          fwsVz[i] *= drag;
+          fwsPos[i * 3] += fwsVx[i] * dt;
+          fwsPos[i * 3 + 1] += fwsVy[i] * dt;
+          fwsPos[i * 3 + 2] += fwsVz[i] * dt;
+          fwsRot[i] += fwsRotSpd[i] * dt;
+          fwsSize[i] = fwsBaseSize[i] * (0.7 + ln * 1.45);
+          // Fast fade-in as flash expands, slow drifting fade-out
+          const env = ln < 0.14 ? ln / 0.14 : Math.pow(1 - (ln - 0.14) / 0.86, 1.55);
+          fwsAlpha[i] = env * 0.24 * (powerOn ? Math.max(0.35, consoleState.masterDimmer) : 0.25);
+          if (fwsAlpha[i] > 0.003) anyFwSmoke = true;
         }
-        const ln = fwsAge[i] / fwsMaxAge[i];
-        const drag = Math.exp(-0.55 * dt);
-        fwsVx[i] *= drag;
-        fwsVy[i] = fwsVy[i] * drag + 0.08 * dt;
-        fwsVz[i] *= drag;
-        fwsPos[i * 3] += fwsVx[i] * dt;
-        fwsPos[i * 3 + 1] += fwsVy[i] * dt;
-        fwsPos[i * 3 + 2] += fwsVz[i] * dt;
-        fwsRot[i] += fwsRotSpd[i] * dt;
-        fwsSize[i] = fwsBaseSize[i] * (0.7 + ln * 1.45);
-        // Fast fade-in as flash expands, slow drifting fade-out
-        const env = ln < 0.14 ? ln / 0.14 : Math.pow(1 - (ln - 0.14) / 0.86, 1.55);
-        fwsAlpha[i] = env * 0.24 * (powerOn ? Math.max(0.35, consoleState.masterDimmer) : 0.25);
-        if (fwsAlpha[i] > 0.003) anyFwSmoke = true;
+        fwSmokeActiveHint = anyFwSmoke;
       }
       fwSmokePoints.visible = anyFwSmoke;
       if (anyFwSmoke) {

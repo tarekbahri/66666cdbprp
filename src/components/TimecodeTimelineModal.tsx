@@ -59,6 +59,7 @@ import {
   type VoxelBlock,
   type WristbandModeId,
 } from '../types/stage';
+import { resolveDmxGroupDefs } from '../stage/dmxGroups';
 import { FADE_TIME_OPTIONS } from '../utils/builderProTools';
 import {
   MAX_SHOW_DURATION_SEC,
@@ -610,6 +611,7 @@ export const TimecodeTimelineModal: React.FC<TimecodeTimelineModalProps> = ({
   const [viewMode, setViewMode] = useState<'tracks' | 'cuesheet'>('tracks');
   const [selectedCueIds, setSelectedCueIds] = useState<string[]>([]);
   const [multiSelectMode, setMultiSelectMode] = useState<boolean>(false);
+  const [toolsOpen, setToolsOpen] = useState<boolean>(false);
   const [clipboardCues, setClipboardCues] = useState<TimelineCue[]>([]);
   const [chaseReverse, setChaseReverse] = useState<boolean>(false);
   const [mobileTab, setMobileTab] = useState<'tracks' | 'cuesheet' | 'inspector'>('tracks');
@@ -3125,24 +3127,29 @@ export const TimecodeTimelineModal: React.FC<TimecodeTimelineModalProps> = ({
                 <span>{p.masterPower !== false ? 'POWER ON' : 'BLACKOUT'}</span>
               </button>
 
-              {(['A', 'B', 'C', 'D'] as DmxGroupId[]).map((ch, idx) => {
-                const on = dmxGroups[ch] !== false;
+              {resolveDmxGroupDefs(consoleState).map((grp) => {
+                const on = dmxGroups[grp.id] !== false;
                 return (
                   <button
-                    key={ch}
+                    key={grp.id}
                     type="button"
                     onClick={() =>
                       patchSelectedCueConsole({
-                        dmxGroups: { ...dmxGroups, [ch]: !on },
+                        dmxGroups: { ...dmxGroups, [grp.id]: !on },
                       })
+                    }
+                    style={
+                      on
+                        ? { backgroundColor: grp.color, borderColor: grp.color }
+                        : undefined
                     }
                     className={`px-2 py-1 rounded border text-[10px] font-bold cursor-pointer ${
                       on
-                        ? 'bg-sky-600 border-sky-700 text-white'
+                        ? 'text-white'
                         : 'bg-slate-50 border-slate-200 text-slate-600'
                     }`}
                   >
-                    DMX {ch} ({idx + 1})
+                    {grp.label}
                   </button>
                 );
               })}
@@ -3748,10 +3755,10 @@ export const TimecodeTimelineModal: React.FC<TimecodeTimelineModalProps> = ({
       aria-label="Timecode Show Timeline"
       className="fixed bottom-0 inset-x-0 z-30 bg-[#0b101b] border-t border-slate-700/80 shadow-[0_-18px_52px_rgba(2,6,23,0.6)] flex flex-col max-h-[68dvh] lg:max-h-[60dvh] select-none text-slate-100"
     >
-      {/* 1. Top Transport Header */}
-      <div className="px-2.5 sm:px-3 py-1.5 border-b border-slate-800 flex flex-wrap items-center justify-between gap-1.5 bg-[#0f172a] shrink-0">
-        <div className="flex flex-wrap items-center gap-1.5 sm:gap-2 min-w-0 max-w-full">
-          <span className="font-display text-xs sm:text-sm font-bold tracking-wider uppercase text-cyan-400 whitespace-nowrap">
+      {/* 1. Simple Top Transport Header */}
+      <div className="px-2.5 sm:px-3 py-1.5 border-b border-slate-800 flex items-center justify-between gap-2 bg-[#0f172a] shrink-0">
+        <div className="flex items-center gap-1.5 sm:gap-2 min-w-0">
+          <span className="hidden sm:inline font-display text-xs font-bold tracking-wider uppercase text-cyan-400 whitespace-nowrap">
             {ui.title}
           </span>
           {isRecording && (
@@ -3760,40 +3767,31 @@ export const TimecodeTimelineModal: React.FC<TimecodeTimelineModalProps> = ({
               REC
             </span>
           )}
-          <input
-            type="text"
-            value={show.name}
-            maxLength={50}
-            onChange={(e) => onChangeShow({ ...show, name: e.target.value })}
-            aria-label="Show Name"
-            className="hidden md:block w-36 xl:w-44 px-2 py-0.5 rounded bg-[#070b13] border border-slate-700 text-[11px] font-medium text-slate-100 outline-none focus:border-cyan-400"
-          />
           <button
             type="button"
             onClick={cycleTimeFormat}
             title={ui.clockModeHint}
             aria-label="Toggle Timecode Display Format"
             dir="ltr"
-            className="font-mono-tabular text-[11px] sm:text-xs font-bold px-2.5 py-0.5 rounded bg-[#070b13] hover:bg-slate-900 border border-cyan-500/35 text-cyan-300 whitespace-nowrap flex items-center gap-1.5 cursor-pointer transition-colors shadow-inner"
+            className="font-mono-tabular text-[11px] sm:text-xs font-bold px-2 py-0.5 rounded bg-[#070b13] hover:bg-slate-900 border border-cyan-500/35 text-cyan-300 whitespace-nowrap flex items-center gap-1.5 cursor-pointer transition-colors"
           >
             <span>
               {formatClock(playheadSec)}
-              <span className="hidden sm:inline text-slate-500"> / {formatClock(duration)}</span>
+              <span className="hidden md:inline text-slate-500"> / {formatClock(duration)}</span>
             </span>
-            <span className="text-[9px] font-semibold px-1 rounded bg-cyan-500/15 text-cyan-300 border border-cyan-500/25">
-              <span className="sm:hidden">{timeFormat === 'smpte' ? 'SMPTE' : timeFormat === 'beats' ? 'BEAT' : 'SEC'}</span>
-              <span className="hidden sm:inline">{timeFormatTag}</span>
+            <span className="text-[9px] font-semibold px-1 rounded bg-cyan-500/15 text-cyan-300">
+              {timeFormat === 'smpte' ? 'SMPTE' : timeFormat === 'beats' ? 'BEAT' : 'SEC'}
             </span>
           </button>
         </div>
 
-        {/* Transport & File Controls */}
-        <div className="flex items-center gap-1 flex-wrap">
+        {/* Core Everyday Transport Controls */}
+        <div className="flex items-center gap-1 shrink-0">
           <button
             type="button"
             onClick={onPlayPause}
             aria-label={isPlaying ? 'Pause Timeline' : 'Play Timeline'}
-            className={`h-7 px-2.5 rounded-md text-[11px] font-bold flex items-center gap-1 cursor-pointer transition-colors ${
+            className={`h-8 px-3 rounded-lg text-[11px] font-bold flex items-center gap-1.5 cursor-pointer transition-colors ${
               isPlaying
                 ? 'bg-amber-500 hover:bg-amber-400 text-slate-950'
                 : 'bg-cyan-500 hover:bg-cyan-400 text-slate-950'
@@ -3807,7 +3805,7 @@ export const TimecodeTimelineModal: React.FC<TimecodeTimelineModalProps> = ({
             type="button"
             onClick={onStop}
             aria-label="Stop Timeline"
-            className="h-7 w-7 rounded-md bg-slate-800 hover:bg-slate-700 border border-slate-700 text-slate-200 flex items-center justify-center cursor-pointer"
+            className="h-8 w-8 rounded-lg bg-slate-800 hover:bg-slate-700 border border-slate-700 text-slate-200 flex items-center justify-center cursor-pointer"
           >
             <Square className="w-3 h-3" />
           </button>
@@ -3816,24 +3814,25 @@ export const TimecodeTimelineModal: React.FC<TimecodeTimelineModalProps> = ({
             type="button"
             onClick={onToggleLoop}
             aria-pressed={loopEnabled}
-            className={`h-7 px-2 rounded-md text-[11px] font-semibold border flex items-center gap-1 cursor-pointer ${
+            title={ui.loop}
+            className={`h-8 px-2 rounded-lg text-[11px] font-semibold border flex items-center gap-1 cursor-pointer ${
               loopEnabled
                 ? 'bg-emerald-500 border-emerald-400 text-slate-950 font-bold'
                 : 'bg-slate-800 border-slate-700 text-slate-300 hover:bg-slate-700'
             }`}
           >
-            <Repeat className="w-3 h-3" />
-            <span className="hidden sm:inline">{ui.loop}</span>
+            <Repeat className="w-3.5 h-3.5" />
+            <span className="hidden md:inline">{ui.loop}</span>
           </button>
 
-          <div className="flex items-center rounded-md bg-slate-800 border border-slate-700 overflow-hidden">
+          <div className="flex items-center rounded-lg bg-slate-800 border border-slate-700 overflow-hidden">
             <button
               type="button"
               onClick={handleUndo}
               disabled={undoCount === 0}
               title={ui.undoBtn}
               aria-label={ui.undoBtn}
-              className="h-7 w-7 flex items-center justify-center text-slate-200 hover:bg-slate-700 disabled:opacity-35 disabled:cursor-not-allowed cursor-pointer"
+              className="h-8 w-7 flex items-center justify-center text-slate-200 hover:bg-slate-700 disabled:opacity-35 disabled:cursor-not-allowed cursor-pointer"
             >
               <Undo2 className="w-3.5 h-3.5" />
             </button>
@@ -3843,11 +3842,58 @@ export const TimecodeTimelineModal: React.FC<TimecodeTimelineModalProps> = ({
               disabled={redoCount === 0}
               title={ui.redoBtn}
               aria-label={ui.redoBtn}
-              className="h-7 w-7 border-l border-slate-700 flex items-center justify-center text-slate-200 hover:bg-slate-700 disabled:opacity-35 disabled:cursor-not-allowed cursor-pointer"
+              className="h-8 w-7 border-l border-slate-700 flex items-center justify-center text-slate-200 hover:bg-slate-700 disabled:opacity-35 disabled:cursor-not-allowed cursor-pointer"
             >
               <Redo2 className="w-3.5 h-3.5" />
             </button>
           </div>
+
+          <button
+            type="button"
+            onClick={handleCaptureFullConsole}
+            className="h-8 px-2.5 rounded-lg bg-emerald-500 hover:bg-emerald-400 border border-emerald-400 text-slate-950 text-[11px] font-bold flex items-center gap-1 cursor-pointer"
+          >
+            <Plus className="w-3.5 h-3.5" />
+            <span className="hidden sm:inline">{ui.captureLive}</span>
+          </button>
+
+          <button
+            type="button"
+            data-testid="tc-tools-toggle"
+            onClick={() => setToolsOpen((v) => !v)}
+            aria-expanded={toolsOpen}
+            className={`h-8 px-2.5 rounded-lg border text-[11px] font-bold flex items-center gap-1 cursor-pointer transition-colors ${
+              toolsOpen
+                ? 'bg-violet-600 border-violet-500 text-white'
+                : 'bg-slate-800 hover:bg-slate-700 border-slate-700 text-slate-200'
+            }`}
+          >
+            <Sliders className="w-3.5 h-3.5" />
+            <span>{language === 'ar' ? 'أدوات' : language === 'fr' ? 'Outils' : 'Tools'}</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={onClose}
+            aria-label="Close Timecode Timeline"
+            className="h-8 w-8 rounded-lg bg-slate-800 hover:bg-rose-950/70 border border-slate-700 text-slate-300 hover:text-rose-300 flex items-center justify-center cursor-pointer"
+          >
+            <X className="w-4 h-4" />
+          </button>
+        </div>
+      </div>
+
+      {/* Collapsible Pro Tools Drawer (hidden by default for maximum simplicity) */}
+      {toolsOpen && (
+        <div className="px-2.5 sm:px-3 py-1.5 bg-[#0b1222] border-b border-slate-800 flex flex-wrap items-center gap-1.5 shrink-0">
+          <input
+            type="text"
+            value={show.name}
+            maxLength={50}
+            onChange={(e) => onChangeShow({ ...show, name: e.target.value })}
+            aria-label="Show Name"
+            className="w-32 sm:w-40 h-7 px-2 rounded bg-[#070b13] border border-slate-700 text-[11px] font-medium text-slate-100 outline-none focus:border-cyan-400"
+          />
 
           <div
             className={`h-7 rounded-md border flex items-center overflow-hidden ${
@@ -3877,8 +3923,24 @@ export const TimecodeTimelineModal: React.FC<TimecodeTimelineModalProps> = ({
               aria-label="Show BPM"
               className="w-11 h-full bg-[#070b13] px-1 text-center font-mono-tabular text-[11px] font-bold text-slate-100 outline-none border-x border-slate-700 [appearance:textfield] [&::-webkit-outer-spin-button]:appearance-none [&::-webkit-inner-spin-button]:appearance-none"
             />
-            <span className="hidden sm:inline px-1.5 text-[9.5px] font-semibold">BPM</span>
+            <span className="px-1.5 text-[9.5px] font-semibold">BPM</span>
           </div>
+
+          <label className="flex items-center gap-1 text-[10.5px] text-slate-300 font-semibold h-7 px-1.5 rounded bg-slate-900 border border-slate-700">
+            <span>{ui.showDuration}</span>
+            <input
+              type="number"
+              min={8}
+              max={MAX_SHOW_DURATION_SEC}
+              value={Math.round(show.durationSec)}
+              onChange={(e) => {
+                const v = Math.max(8, Math.min(MAX_SHOW_DURATION_SEC, Number(e.target.value) || 32));
+                onChangeShow({ ...show, durationSec: v });
+              }}
+              className="w-12 text-center bg-transparent text-slate-100 font-mono-tabular text-[11px] outline-none [appearance:textfield] [&::-webkit-outer-spin-button]:appearance-none [&::-webkit-inner-spin-button]:appearance-none"
+            />
+            <span>s</span>
+          </label>
 
           {hasAudioTrack && (
             <button
@@ -3886,7 +3948,7 @@ export const TimecodeTimelineModal: React.FC<TimecodeTimelineModalProps> = ({
               onClick={onToggleSyncWithTrack}
               aria-pressed={syncWithTrack}
               title={`Sync playhead with ${trackName}`}
-              className={`h-7 px-2 rounded-md text-[11px] font-semibold border cursor-pointer truncate max-w-[110px] ${
+              className={`h-7 px-2 rounded-md text-[10.5px] font-semibold border cursor-pointer truncate max-w-[110px] ${
                 syncWithTrack
                   ? 'bg-fuchsia-600 border-fuchsia-400 text-white'
                   : 'bg-slate-800 border-slate-700 text-slate-300'
@@ -3904,7 +3966,7 @@ export const TimecodeTimelineModal: React.FC<TimecodeTimelineModalProps> = ({
             className="h-7 px-2 rounded-md bg-slate-800 hover:bg-slate-700 disabled:opacity-35 disabled:cursor-not-allowed border border-slate-700 text-slate-200 text-[10.5px] font-bold flex items-center gap-1 cursor-pointer"
           >
             <Scissors className="w-3 h-3" />
-            <span className="hidden sm:inline">{ui.splitBtn}</span>
+            <span>{ui.splitBtn}</span>
           </button>
 
           <button
@@ -3915,7 +3977,7 @@ export const TimecodeTimelineModal: React.FC<TimecodeTimelineModalProps> = ({
             className="h-7 px-2 rounded-md bg-amber-500/15 hover:bg-amber-500/25 border border-amber-500/40 text-amber-300 text-[10.5px] font-bold flex items-center gap-1 cursor-pointer"
           >
             <Bookmark className="w-3 h-3" />
-            <span className="hidden md:inline">{ui.addMarkerBtn}</span>
+            <span>{ui.addMarkerBtn}</span>
           </button>
 
           <div className="flex items-center rounded-md bg-slate-800 border border-slate-700 overflow-hidden" dir="ltr">
@@ -3924,11 +3986,11 @@ export const TimecodeTimelineModal: React.FC<TimecodeTimelineModalProps> = ({
               onClick={() => handleCycleZoom(-1)}
               disabled={timelineZoom <= ZOOM_STEPS[0]}
               aria-label="Zoom Out Timeline"
-              className="h-7 w-6 flex items-center justify-center text-slate-200 hover:bg-slate-700 disabled:opacity-35 cursor-pointer"
+              className="h-7 w-6.5 flex items-center justify-center text-slate-200 hover:bg-slate-700 disabled:opacity-35 cursor-pointer"
             >
               <ZoomOut className="w-3 h-3" />
             </button>
-            <span className="px-1 text-[10px] font-mono-tabular text-cyan-300 font-bold">
+            <span className="px-1.5 text-[10px] font-mono-tabular text-cyan-300 font-bold">
               {timelineZoom}x
             </span>
             <button
@@ -3936,13 +3998,12 @@ export const TimecodeTimelineModal: React.FC<TimecodeTimelineModalProps> = ({
               onClick={() => handleCycleZoom(1)}
               disabled={timelineZoom >= ZOOM_STEPS[ZOOM_STEPS.length - 1]}
               aria-label="Zoom In Timeline"
-              className="h-7 w-6 flex items-center justify-center text-slate-200 hover:bg-slate-700 disabled:opacity-35 cursor-pointer"
+              className="h-7 w-6.5 flex items-center justify-center text-slate-200 hover:bg-slate-700 disabled:opacity-35 cursor-pointer"
             >
               <ZoomIn className="w-3 h-3" />
             </button>
           </div>
 
-          {/* Desktop Tracks vs Cue Sheet Switcher */}
           <div className="hidden lg:flex items-center rounded-md bg-[#070b13] border border-slate-700 p-0.5">
             <button
               type="button"
@@ -3968,15 +4029,6 @@ export const TimecodeTimelineModal: React.FC<TimecodeTimelineModalProps> = ({
 
           <button
             type="button"
-            onClick={handleCaptureFullConsole}
-            className="h-7 px-2 rounded-md bg-emerald-500 hover:bg-emerald-400 border border-emerald-400 text-slate-950 text-[10.5px] font-bold flex items-center gap-1 cursor-pointer"
-          >
-            <Plus className="w-3.5 h-3.5" />
-            <span className="hidden sm:inline">{ui.captureLive}</span>
-          </button>
-
-          <button
-            type="button"
             onClick={() => {
               commitShow(buildPresetFestivalIntroShow());
               onSeek(0);
@@ -3984,7 +4036,7 @@ export const TimecodeTimelineModal: React.FC<TimecodeTimelineModalProps> = ({
             className="h-7 px-2 rounded-md bg-slate-800 hover:bg-amber-500/20 border border-slate-700 text-amber-300 text-[10.5px] font-semibold flex items-center gap-1 cursor-pointer"
           >
             <Sparkles className="w-3 h-3" />
-            <span className="hidden md:inline">{ui.demo}</span>
+            <span>{ui.demo}</span>
           </button>
 
           <button
@@ -4026,33 +4078,8 @@ export const TimecodeTimelineModal: React.FC<TimecodeTimelineModalProps> = ({
           >
             <Upload className="w-3 h-3" />
           </button>
-
-          <label className="hidden xl:flex items-center gap-1 text-[10.5px] text-slate-300 font-semibold ms-1">
-            <span>{ui.showDuration}</span>
-            <input
-              type="number"
-              min={8}
-              max={MAX_SHOW_DURATION_SEC}
-              value={Math.round(show.durationSec)}
-              onChange={(e) => {
-                const v = Math.max(8, Math.min(MAX_SHOW_DURATION_SEC, Number(e.target.value) || 32));
-                onChangeShow({ ...show, durationSec: v });
-              }}
-              className="w-14 px-1 py-0.5 text-center rounded bg-[#070b13] border border-slate-700 text-slate-100 font-mono-tabular text-[11px] [appearance:textfield] [&::-webkit-outer-spin-button]:appearance-none [&::-webkit-inner-spin-button]:appearance-none"
-            />
-            <span>s</span>
-          </label>
-
-          <button
-            type="button"
-            onClick={onClose}
-            aria-label="Close Timecode Timeline"
-            className="h-7 w-7 rounded-md bg-slate-800 hover:bg-rose-950/70 border border-slate-700 text-slate-300 hover:text-rose-300 flex items-center justify-center cursor-pointer"
-          >
-            <X className="w-3.5 h-3.5" />
-          </button>
         </div>
-      </div>
+      )}
 
       {importError && (
         <div className="px-3 py-1 bg-rose-950/80 border-b border-rose-700/60 text-rose-200 text-[11px] font-medium shrink-0">
@@ -4060,174 +4087,180 @@ export const TimecodeTimelineModal: React.FC<TimecodeTimelineModalProps> = ({
         </div>
       )}
 
-      {/* 2. Placed Stage Units Bar (ONLY what exists on stage + Camera/Master) */}
+      {/* 2. Simple Placed Stage Units Bar */}
       <div className="px-2.5 sm:px-3 py-1.5 bg-[#111827] border-b border-slate-800 flex flex-col gap-1.5 shrink-0">
         <div
-          className={`items-center gap-1.5 overflow-x-auto no-scrollbar min-w-0 w-full ${
+          className={`items-center gap-1.5 min-w-0 w-full ${
             mobileTab !== 'tracks' ? 'hidden lg:flex' : 'flex'
           }`}
         >
-          <span className="text-[10px] font-bold uppercase tracking-wider text-cyan-400 whitespace-nowrap shrink-0">
-            On Stage ({placedUnitTracks.length}):
+          <span className="text-[10px] font-bold text-cyan-400 whitespace-nowrap shrink-0">
+            {language === 'ar' ? `على المسرح (${placedUnitTracks.length}):` : `On Stage (${placedUnitTracks.length}):`}
           </span>
-          {placedUnitTracks.length === 0 ? (
-            <span className="text-[10.5px] text-slate-400 whitespace-nowrap">
-              No stage fixtures placed yet — add Lasers, Lights, or Pyro in Builder.
-            </span>
-          ) : (
-            placedUnitTracks.map((tr) => (
-              <button
-                key={tr.key}
-                type="button"
-                data-testid={`tc-quick-add-${tr.blockId}`}
-                onClick={() => handleAddStageTrackClip(tr)}
-                title={`Add cue clip for ${tr.label}`}
-                className="h-7 px-2 rounded-md border bg-slate-900 hover:bg-slate-800 border-slate-700 hover:border-cyan-400 text-[10.5px] font-semibold text-slate-100 flex items-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer transition-colors"
-              >
-                <span
-                  className="w-2 h-2 rounded-full shrink-0"
-                  style={{ backgroundColor: tr.accent }}
-                />
-                <Plus className="w-3 h-3 text-cyan-400 shrink-0" />
-                <span>{tr.label}</span>
-              </button>
-            ))
-          )}
+          <div className="flex-1 min-w-0 flex items-center gap-1.5 overflow-x-auto no-scrollbar">
+            {placedUnitTracks.length === 0 ? (
+              <span className="text-[10.5px] text-slate-400 whitespace-nowrap">
+                {language === 'ar'
+                  ? 'زيد أجهزة من Builder باش تبرمجها هنا'
+                  : 'Add fixtures in Builder to cue them here.'}
+              </span>
+            ) : (
+              placedUnitTracks.map((tr) => (
+                <button
+                  key={tr.key}
+                  type="button"
+                  data-testid={`tc-quick-add-${tr.blockId}`}
+                  onClick={() => handleAddStageTrackClip(tr)}
+                  title={`Add cue clip for ${tr.label}`}
+                  className="h-7.5 px-2.5 rounded-lg border bg-slate-900 hover:bg-slate-800 border-slate-700 hover:border-cyan-400 text-[10.5px] font-semibold text-slate-100 flex items-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer transition-colors"
+                >
+                  <span
+                    className="w-2 h-2 rounded-full shrink-0"
+                    style={{ backgroundColor: tr.accent }}
+                  />
+                  <Plus className="w-3 h-3 text-cyan-400 shrink-0" />
+                  <span>{tr.label}</span>
+                </button>
+              ))
+            )}
+          </div>
           <button
             type="button"
             onClick={handleAutoCuePlacedStage}
             title="Auto-populate individual cues for all fixtures placed on stage"
-            className="ml-auto h-7 px-2.5 rounded-md bg-violet-600 hover:bg-violet-500 border border-violet-500 text-[10.5px] font-bold text-white whitespace-nowrap shrink-0 cursor-pointer flex items-center gap-1"
+            className="h-7.5 px-2.5 rounded-lg bg-violet-600 hover:bg-violet-500 border border-violet-500 text-[10.5px] font-bold text-white whitespace-nowrap shrink-0 cursor-pointer flex items-center gap-1 shadow-xs"
           >
             <Sparkles className="w-3 h-3 text-amber-300" />
-            <span>Auto-Cue Stage</span>
+            <span>{language === 'ar' ? 'توزيع تلقائي' : 'Auto-Cue'}</span>
           </button>
         </div>
 
-        {/* Multi-Select Mode, Scope Selectors & 1-Click Batch Creators */}
-        <div
-          className={`items-center gap-1 overflow-x-auto no-scrollbar min-w-0 w-full ${
-            mobileTab !== 'tracks' ? 'hidden lg:flex' : 'flex'
-          }`}
-        >
-          <button
-            type="button"
-            data-testid="tc-multiselect-toggle"
-            onClick={() => setMultiSelectMode((v) => !v)}
-            aria-pressed={multiSelectMode}
-            title="Toggle Multi-Select Mode (or Shift/Ctrl+Click clips)"
-            className={`h-6.5 px-2 rounded border text-[10px] font-bold flex items-center gap-1 whitespace-nowrap shrink-0 cursor-pointer transition-colors ${
-              multiSelectMode
-                ? 'bg-cyan-500 border-cyan-400 text-slate-950'
-                : 'bg-slate-800 hover:bg-slate-700 border-slate-700 text-slate-200'
+        {/* Multi-Select & Batch Bar (shown cleanly when Tools is open or multi-select active) */}
+        {(toolsOpen || multiSelectMode || selectedCueIds.length > 1) && (
+          <div
+            className={`items-center gap-1 overflow-x-auto no-scrollbar min-w-0 w-full ${
+              mobileTab !== 'tracks' ? 'hidden lg:flex' : 'flex'
             }`}
           >
-            <CheckSquare className="w-3 h-3 shrink-0" />
-            <span>{ui.multiSelectBtn}</span>
+            <button
+              type="button"
+              data-testid="tc-multiselect-toggle"
+              onClick={() => setMultiSelectMode((v) => !v)}
+              aria-pressed={multiSelectMode}
+              title="Toggle Multi-Select Mode (or Shift/Ctrl+Click clips)"
+              className={`h-6.5 px-2 rounded border text-[10px] font-bold flex items-center gap-1 whitespace-nowrap shrink-0 cursor-pointer transition-colors ${
+                multiSelectMode
+                  ? 'bg-cyan-500 border-cyan-400 text-slate-950'
+                  : 'bg-slate-800 hover:bg-slate-700 border-slate-700 text-slate-200'
+              }`}
+            >
+              <CheckSquare className="w-3 h-3 shrink-0" />
+              <span>{ui.multiSelectBtn}</span>
+              {selectedCueIds.length > 0 && (
+                <span className="px-1 rounded bg-black/25 font-mono-tabular text-[9px]">
+                  {selectedCueIds.length}
+                </span>
+              )}
+            </button>
+
+            <button
+              type="button"
+              data-testid="tc-select-all"
+              onClick={() => handleSelectScope('all')}
+              disabled={show.cues.length === 0}
+              className="h-6.5 px-2 rounded bg-slate-900 hover:bg-slate-800 disabled:opacity-40 border border-slate-700 text-[10px] font-semibold text-slate-200 whitespace-nowrap shrink-0 cursor-pointer"
+            >
+              {ui.selectAllBtn} ({show.cues.length})
+            </button>
+            <button
+              type="button"
+              data-testid="tc-select-lasers"
+              onClick={() => handleSelectScope('lasers')}
+              className="h-6.5 px-2 rounded bg-cyan-950/60 hover:bg-cyan-900/70 border border-cyan-500/40 text-[10px] font-semibold text-cyan-300 whitespace-nowrap shrink-0 cursor-pointer"
+            >
+              {ui.selectLasersBtn}
+            </button>
+            <button
+              type="button"
+              data-testid="tc-select-lights"
+              onClick={() => handleSelectScope('lights')}
+              className="h-6.5 px-2 rounded bg-amber-950/60 hover:bg-amber-900/70 border border-amber-500/40 text-[10px] font-semibold text-amber-300 whitespace-nowrap shrink-0 cursor-pointer"
+            >
+              {ui.selectLightsBtn}
+            </button>
+            <button
+              type="button"
+              onClick={() => handleSelectScope('pyro')}
+              className="h-6.5 px-2 rounded bg-rose-950/60 hover:bg-rose-900/70 border border-rose-500/40 text-[10px] font-semibold text-rose-300 whitespace-nowrap shrink-0 cursor-pointer"
+            >
+              {ui.selectPyroBtn}
+            </button>
+
             {selectedCueIds.length > 0 && (
-              <span className="px-1 rounded bg-black/25 font-mono-tabular text-[9px]">
-                {selectedCueIds.length}
-              </span>
+              <>
+                <button
+                  type="button"
+                  onClick={handleBatchCopySelected}
+                  className="h-6.5 px-2 rounded bg-slate-800 hover:bg-slate-700 border border-slate-700 text-[10px] font-semibold text-slate-200 whitespace-nowrap shrink-0 cursor-pointer"
+                >
+                  Copy
+                </button>
+                {clipboardCues.length > 0 && (
+                  <button
+                    type="button"
+                    onClick={handlePasteClipboard}
+                    className="h-6.5 px-2 rounded bg-emerald-950/70 hover:bg-emerald-900/80 border border-emerald-500/40 text-[10px] font-semibold text-emerald-300 whitespace-nowrap shrink-0 cursor-pointer"
+                  >
+                    Paste ({clipboardCues.length})
+                  </button>
+                )}
+                <button
+                  type="button"
+                  onClick={() => setSelectedCueIds([])}
+                  className="h-6.5 px-2 rounded bg-slate-800 hover:bg-slate-700 border border-slate-700 text-[10px] font-semibold text-slate-300 whitespace-nowrap shrink-0 cursor-pointer"
+                >
+                  {ui.clearSelBtn}
+                </button>
+              </>
             )}
-          </button>
 
-          <button
-            type="button"
-            data-testid="tc-select-all"
-            onClick={() => handleSelectScope('all')}
-            disabled={show.cues.length === 0}
-            className="h-6.5 px-2 rounded bg-slate-900 hover:bg-slate-800 disabled:opacity-40 border border-slate-700 text-[10px] font-semibold text-slate-200 whitespace-nowrap shrink-0 cursor-pointer"
-          >
-            {ui.selectAllBtn} ({show.cues.length})
-          </button>
-          <button
-            type="button"
-            data-testid="tc-select-lasers"
-            onClick={() => handleSelectScope('lasers')}
-            className="h-6.5 px-2 rounded bg-cyan-950/60 hover:bg-cyan-900/70 border border-cyan-500/40 text-[10px] font-semibold text-cyan-300 whitespace-nowrap shrink-0 cursor-pointer"
-          >
-            {ui.selectLasersBtn}
-          </button>
-          <button
-            type="button"
-            data-testid="tc-select-lights"
-            onClick={() => handleSelectScope('lights')}
-            className="h-6.5 px-2 rounded bg-amber-950/60 hover:bg-amber-900/70 border border-amber-500/40 text-[10px] font-semibold text-amber-300 whitespace-nowrap shrink-0 cursor-pointer"
-          >
-            {ui.selectLightsBtn}
-          </button>
-          <button
-            type="button"
-            onClick={() => handleSelectScope('pyro')}
-            className="h-6.5 px-2 rounded bg-rose-950/60 hover:bg-rose-900/70 border border-rose-500/40 text-[10px] font-semibold text-rose-300 whitespace-nowrap shrink-0 cursor-pointer"
-          >
-            {ui.selectPyroBtn}
-          </button>
-
-          {selectedCueIds.length > 0 && (
-            <>
-              <button
-                type="button"
-                onClick={handleBatchCopySelected}
-                className="h-6.5 px-2 rounded bg-slate-800 hover:bg-slate-700 border border-slate-700 text-[10px] font-semibold text-slate-200 whitespace-nowrap shrink-0 cursor-pointer"
-              >
-                Copy
-              </button>
-              {clipboardCues.length > 0 && (
+            {placedUnitTracks.length > 0 && (
+              <div className="ml-auto flex items-center gap-1 shrink-0">
+                {placedUnitTracks.some((tr) => tr.fxCategory === 'laser') && (
+                  <button
+                    type="button"
+                    data-testid="tc-batch-add-lasers"
+                    onClick={() => handleBatchAddTracks('laser')}
+                    title="Add & select clips for all lasers on stage at playhead"
+                    className="h-6.5 px-2 rounded bg-cyan-500 hover:bg-cyan-400 text-slate-950 text-[10px] font-bold whitespace-nowrap shrink-0 cursor-pointer"
+                  >
+                    {ui.addAllLasers}
+                  </button>
+                )}
+                {placedUnitTracks.some((tr) => tr.fxCategory === 'light') && (
+                  <button
+                    type="button"
+                    data-testid="tc-batch-add-lights"
+                    onClick={() => handleBatchAddTracks('light')}
+                    title="Add & select clips for all blinders/lights on stage at playhead"
+                    className="h-6.5 px-2 rounded bg-amber-500 hover:bg-amber-400 text-slate-950 text-[10px] font-bold whitespace-nowrap shrink-0 cursor-pointer"
+                  >
+                    {ui.addAllLights}
+                  </button>
+                )}
                 <button
                   type="button"
-                  onClick={handlePasteClipboard}
-                  className="h-6.5 px-2 rounded bg-emerald-950/70 hover:bg-emerald-900/80 border border-emerald-500/40 text-[10px] font-semibold text-emerald-300 whitespace-nowrap shrink-0 cursor-pointer"
+                  data-testid="tc-batch-add-all"
+                  onClick={() => handleBatchAddTracks('all')}
+                  title="Add & select clips for every stage fixture at playhead"
+                  className="h-6.5 px-2 rounded bg-emerald-500 hover:bg-emerald-400 text-slate-950 text-[10px] font-bold whitespace-nowrap shrink-0 cursor-pointer"
                 >
-                  Paste ({clipboardCues.length})
+                  {ui.addAllStage}
                 </button>
-              )}
-              <button
-                type="button"
-                onClick={() => setSelectedCueIds([])}
-                className="h-6.5 px-2 rounded bg-slate-800 hover:bg-slate-700 border border-slate-700 text-[10px] font-semibold text-slate-300 whitespace-nowrap shrink-0 cursor-pointer"
-              >
-                {ui.clearSelBtn}
-              </button>
-            </>
-          )}
-
-          {placedUnitTracks.length > 0 && (
-            <div className="ml-auto flex items-center gap-1 shrink-0">
-              {placedUnitTracks.some((tr) => tr.fxCategory === 'laser') && (
-                <button
-                  type="button"
-                  data-testid="tc-batch-add-lasers"
-                  onClick={() => handleBatchAddTracks('laser')}
-                  title="Add & select clips for all lasers on stage at playhead"
-                  className="h-6.5 px-2 rounded bg-cyan-500 hover:bg-cyan-400 text-slate-950 text-[10px] font-bold whitespace-nowrap shrink-0 cursor-pointer"
-                >
-                  {ui.addAllLasers}
-                </button>
-              )}
-              {placedUnitTracks.some((tr) => tr.fxCategory === 'light') && (
-                <button
-                  type="button"
-                  data-testid="tc-batch-add-lights"
-                  onClick={() => handleBatchAddTracks('light')}
-                  title="Add & select clips for all blinders/lights on stage at playhead"
-                  className="h-6.5 px-2 rounded bg-amber-500 hover:bg-amber-400 text-slate-950 text-[10px] font-bold whitespace-nowrap shrink-0 cursor-pointer"
-                >
-                  {ui.addAllLights}
-                </button>
-              )}
-              <button
-                type="button"
-                data-testid="tc-batch-add-all"
-                onClick={() => handleBatchAddTracks('all')}
-                title="Add & select clips for every stage fixture at playhead"
-                className="h-6.5 px-2 rounded bg-emerald-500 hover:bg-emerald-400 text-slate-950 text-[10px] font-bold whitespace-nowrap shrink-0 cursor-pointer"
-              >
-                {ui.addAllStage}
-              </button>
-            </div>
-          )}
-        </div>
+              </div>
+            )}
+          </div>
+        )}
 
         {/* Mobile 3-Tab Switcher (Tracks vs Cue Sheet vs Clip Editor) */}
         <div className="lg:hidden grid grid-cols-3 gap-1 p-0.5 rounded-md bg-[#070b13] border border-slate-800 shrink-0 w-full">
@@ -4388,11 +4421,15 @@ export const TimecodeTimelineModal: React.FC<TimecodeTimelineModalProps> = ({
                 minWidth: `${Math.round(720 * timelineZoom)}px`,
               }}
             >
-              {/* Left Sticky Component Track Headers (with Mute / Solo / Lock) */}
-              <div className="sticky left-0 z-40 w-44 sm:w-52 shrink-0 bg-[#0f172a] border-r border-slate-800 flex flex-col min-h-full">
+              {/* Left Sticky Component Track Headers */}
+              <div
+                className={`sticky left-0 z-40 shrink-0 bg-[#0f172a] border-r border-slate-800 flex flex-col min-h-full transition-[width] duration-150 ${
+                  toolsOpen ? 'w-56' : 'w-44'
+                }`}
+              >
                 <div className="sticky top-0 z-40 h-12 px-2.5 flex items-center justify-between border-b border-slate-700/80 text-[10px] font-display font-semibold uppercase tracking-wider text-slate-300 bg-[#111827]">
                   <span className="truncate">{hasAudioTrack ? ui.waveform : ui.beatGrid}</span>
-                  <span className="text-[9px] font-mono-tabular text-cyan-400">M · S · 🔒</span>
+                  {toolsOpen && <span className="text-[9px] font-mono-tabular text-cyan-400">M·S</span>}
                 </div>
                 {stageTracks.map((st) => {
                   const trackCues = show.cues
@@ -4412,11 +4449,12 @@ export const TimecodeTimelineModal: React.FC<TimecodeTimelineModalProps> = ({
                     laneEnds[lane] = startPct + widthPct;
                   }
                   const laneCount = Math.max(1, Math.min(3, laneEnds.length));
-                  const rowHeightPx = laneCount === 1 ? 40 : laneCount === 2 ? 56 : 74;
+                  const rowHeightPx = laneCount === 1 ? 42 : laneCount === 2 ? 58 : 76;
                   const isMuted = Boolean(show.mutedTracks?.includes(st.trackId));
                   const isSolo = Boolean(show.soloTracks?.includes(st.trackId));
                   const isLocked = isTrackLockedInShow(show, st.trackId);
                   const trackActive = isTrackActiveInShow(show, st.trackId);
+                  const showTrackFlags = toolsOpen || isMuted || isSolo || isLocked;
 
                   return (
                     <div
@@ -4429,87 +4467,91 @@ export const TimecodeTimelineModal: React.FC<TimecodeTimelineModalProps> = ({
                     >
                       <div className="min-w-0 flex items-center gap-1.5">
                         <span
-                          className="w-2 h-2 rounded-full shrink-0"
+                          className="w-2.5 h-2.5 rounded-full shrink-0"
                           style={{ backgroundColor: st.accent, opacity: trackActive ? 1 : 0.35 }}
                         />
                         <div className="min-w-0 leading-tight">
-                          <div className="truncate text-[10px] font-bold">
+                          <div className="truncate text-[10.5px] font-bold">
                             {st.label}
                           </div>
-                          <div className="truncate text-[8.5px] text-slate-400">
-                            {st.blockId
-                              ? `${st.fxCategory.toUpperCase()} · ${trackCues.length} clips`
-                              : 'Show Track'}
-                          </div>
+                          {trackCues.length > 0 && (
+                            <div className="truncate text-[9px] text-slate-400">
+                              {trackCues.length} {trackCues.length === 1 ? 'clip' : 'clips'}
+                            </div>
+                          )}
                         </div>
                       </div>
 
                       <div className="flex items-center gap-0.5 shrink-0">
-                        <button
-                          type="button"
-                          onClick={() => handleSelectTrackRowCues(st)}
-                          disabled={trackCues.length === 0}
-                          title={`Select all clips in ${st.label}`}
-                          aria-label={`Select all clips in ${st.label}`}
-                          className={`w-5 h-5 rounded border flex items-center justify-center cursor-pointer disabled:opacity-30 ${
-                            trackCues.length > 0 && trackCues.every((c) => selectedCueIdSet.has(c.id))
-                              ? 'bg-cyan-500 border-cyan-400 text-slate-950'
-                              : 'bg-slate-800 hover:bg-slate-700 border-slate-700 text-slate-300'
-                          }`}
-                        >
-                          <CheckSquare className="w-2.5 h-2.5" />
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => toggleTrackFlag('mutedTracks', st.trackId)}
-                          title={`Mute ${st.label}`}
-                          aria-pressed={isMuted}
-                          aria-label={`Mute ${st.label}`}
-                          className={`w-5 h-5 rounded text-[9px] font-mono-tabular font-bold border flex items-center justify-center cursor-pointer ${
-                            isMuted
-                              ? 'bg-rose-600 border-rose-500 text-white'
-                              : 'bg-slate-800 hover:bg-slate-700 border-slate-700 text-slate-300'
-                          }`}
-                        >
-                          M
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => toggleTrackFlag('soloTracks', st.trackId)}
-                          title={`Solo ${st.label}`}
-                          aria-pressed={isSolo}
-                          aria-label={`Solo ${st.label}`}
-                          className={`w-5 h-5 rounded text-[9px] font-mono-tabular font-bold border flex items-center justify-center cursor-pointer ${
-                            isSolo
-                              ? 'bg-amber-400 border-amber-300 text-slate-950'
-                              : 'bg-slate-800 hover:bg-slate-700 border-slate-700 text-slate-300'
-                          }`}
-                        >
-                          S
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => toggleTrackFlag('lockedTracks', st.trackId)}
-                          title={isLocked ? `Unlock ${st.label}` : `Lock ${st.label}`}
-                          aria-pressed={isLocked}
-                          aria-label={`Lock ${st.label}`}
-                          className={`w-5 h-5 rounded border flex items-center justify-center cursor-pointer ${
-                            isLocked
-                              ? 'bg-amber-500/20 border-amber-400 text-amber-300'
-                              : 'bg-slate-800 hover:bg-slate-700 border-slate-700 text-slate-400'
-                          }`}
-                        >
-                          {isLocked ? <Lock className="w-2.5 h-2.5" /> : <Unlock className="w-2.5 h-2.5 opacity-70" />}
-                        </button>
+                        {showTrackFlags && (
+                          <>
+                            <button
+                              type="button"
+                              onClick={() => handleSelectTrackRowCues(st)}
+                              disabled={trackCues.length === 0}
+                              title={`Select all clips in ${st.label}`}
+                              aria-label={`Select all clips in ${st.label}`}
+                              className={`w-5 h-5 rounded border flex items-center justify-center cursor-pointer disabled:opacity-30 ${
+                                trackCues.length > 0 && trackCues.every((c) => selectedCueIdSet.has(c.id))
+                                  ? 'bg-cyan-500 border-cyan-400 text-slate-950'
+                                  : 'bg-slate-800 hover:bg-slate-700 border-slate-700 text-slate-300'
+                              }`}
+                            >
+                              <CheckSquare className="w-2.5 h-2.5" />
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => toggleTrackFlag('mutedTracks', st.trackId)}
+                              title={`Mute ${st.label}`}
+                              aria-pressed={isMuted}
+                              aria-label={`Mute ${st.label}`}
+                              className={`w-5 h-5 rounded text-[9px] font-mono-tabular font-bold border flex items-center justify-center cursor-pointer ${
+                                isMuted
+                                  ? 'bg-rose-600 border-rose-500 text-white'
+                                  : 'bg-slate-800 hover:bg-slate-700 border-slate-700 text-slate-300'
+                              }`}
+                            >
+                              M
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => toggleTrackFlag('soloTracks', st.trackId)}
+                              title={`Solo ${st.label}`}
+                              aria-pressed={isSolo}
+                              aria-label={`Solo ${st.label}`}
+                              className={`w-5 h-5 rounded text-[9px] font-mono-tabular font-bold border flex items-center justify-center cursor-pointer ${
+                                isSolo
+                                  ? 'bg-amber-400 border-amber-300 text-slate-950'
+                                  : 'bg-slate-800 hover:bg-slate-700 border-slate-700 text-slate-300'
+                              }`}
+                            >
+                              S
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => toggleTrackFlag('lockedTracks', st.trackId)}
+                              title={isLocked ? `Unlock ${st.label}` : `Lock ${st.label}`}
+                              aria-pressed={isLocked}
+                              aria-label={`Lock ${st.label}`}
+                              className={`w-5 h-5 rounded border flex items-center justify-center cursor-pointer ${
+                                isLocked
+                                  ? 'bg-amber-500/20 border-amber-400 text-amber-300'
+                                  : 'bg-slate-800 hover:bg-slate-700 border-slate-700 text-slate-400'
+                              }`}
+                            >
+                              {isLocked ? <Lock className="w-2.5 h-2.5" /> : <Unlock className="w-2.5 h-2.5 opacity-70" />}
+                            </button>
+                          </>
+                        )}
                         <button
                           type="button"
                           data-testid={`tc-add-clip-${st.key}`}
                           onClick={() => handleAddStageTrackClip(st)}
                           title={`Add clip to ${st.label}`}
                           aria-label={`Add clip to ${st.label}`}
-                          className="w-5 h-5 rounded bg-slate-800 hover:bg-cyan-500/20 border border-slate-700 text-slate-200 hover:text-cyan-300 flex items-center justify-center cursor-pointer"
+                          className="w-7 h-7 rounded-lg bg-slate-800 hover:bg-cyan-500/25 border border-slate-700 hover:border-cyan-400 text-slate-100 hover:text-cyan-300 flex items-center justify-center cursor-pointer transition-colors"
                         >
-                          <Plus className="w-3 h-3" />
+                          <Plus className="w-3.5 h-3.5" />
                         </button>
                       </div>
                     </div>
@@ -5076,9 +5118,13 @@ export const TimecodeTimelineModal: React.FC<TimecodeTimelineModalProps> = ({
             </div>
           ) : (
             <div className="flex-1 flex flex-col items-center justify-center text-center p-4 gap-3 text-slate-400">
-              <Sliders className="w-7 h-7 text-cyan-400/80" />
-              <p className="text-xs leading-relaxed max-w-sm">
-                Select any clip or click a placed fixture above to program its exact function, color, and duration. Hold (long-press) or right-click any clip to set duration in minutes &amp; seconds.
+              <Sliders className="w-6 h-6 text-cyan-400/80" />
+              <p className="text-xs leading-relaxed max-w-xs">
+                {language === 'ar'
+                  ? 'انزل على قطعة من المسار الفوق أو اضغط + باش تزيد وتعدل كليب.'
+                  : language === 'fr'
+                  ? 'Cliquez sur un clip ou appuyez sur + pour programmer un effet.'
+                  : 'Tap any clip or press + to add and edit an effect.'}
               </p>
               <div className="flex flex-wrap items-center justify-center gap-1.5">
                 {stageTracks.slice(0, 6).map((st) => (

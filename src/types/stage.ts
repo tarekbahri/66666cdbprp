@@ -6,9 +6,15 @@ export function normalizeAppMode(rawMode: unknown): AppMode {
   return rawMode === 'console' ? 'console' : 'builder';
 }
 
-export type DmxGroupId = 'A' | 'B' | 'C' | 'D';
+export type DmxGroupId = string;
 
-export type ActiveDmxGroups = Record<DmxGroupId, boolean>;
+export type ActiveDmxGroups = Record<string, boolean>;
+
+export interface DmxGroupDef {
+  id: DmxGroupId;
+  label: string;
+  color: string;
+}
 
 export interface FixtureCalibration {
   dmxGroup: DmxGroupId;
@@ -3745,6 +3751,7 @@ export interface ConsoleState {
   masterPower: boolean;
   activeGroups: ActiveFixtureGroups;
   dmxGroups: ActiveDmxGroups;
+  dmxGroupDefs?: DmxGroupDef[];
   laserPattern: LaserPattern;
   movementPreset: MovementPreset;
   // 6 Pro Vertical DMX Faders (0..1)

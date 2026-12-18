@@ -31,7 +31,7 @@ export const FX_SIMPLE_TABS: FxSimpleTabMeta[] = [
 
 export interface FxQuickGroupMeta {
   id: DmxGroupId;
-  buttonNumber: 1 | 2 | 3 | 4;
+  buttonNumber: number;
   label: string;
   hex: string;
   dotClass: string;
@@ -117,7 +117,7 @@ export function filterBlocksByFxTab(blocks: VoxelBlock[], tab: FxSimpleTab): Vox
   return blocks.filter((b) => isCalibratableType(b.type) && getFxSimpleTabForType(b.type) === tab);
 }
 
-export function dmxGroupToButtonNumber(group: DmxGroupId): 1 | 2 | 3 | 4 {
+export function dmxGroupToButtonNumber(group: DmxGroupId): number {
   switch (group) {
     case 'A':
       return 1;
@@ -127,6 +127,14 @@ export function dmxGroupToButtonNumber(group: DmxGroupId): 1 | 2 | 3 | 4 {
       return 3;
     case 'D':
       return 4;
+    default: {
+      const m = /^G?(\d+)$/i.exec(group);
+      if (m) return Number(m[1]);
+      if (group.length === 1 && group >= 'E' && group <= 'Z') {
+        return group.charCodeAt(0) - 64;
+      }
+      return 1;
+    }
   }
 }
 

@@ -85,3 +85,48 @@ export function computeTwoFingerCameraDelta(params: {
     dPanY: 0,
   };
 }
+
+export function findNewestAddedBlockId(
+  prevBlocks: ReadonlyArray<{ id: string }>,
+  incomingBlocks: ReadonlyArray<{ id: string }>
+): string | null {
+  if (incomingBlocks.length === 0) return null;
+  const prevIds = new Set(prevBlocks.map((b) => b.id));
+  for (let i = incomingBlocks.length - 1; i >= 0; i--) {
+    if (!prevIds.has(incomingBlocks[i].id)) {
+      return incomingBlocks[i].id;
+    }
+  }
+  return null;
+}
+
+export function resolveRemoteControllerTargetBlockId(params: {
+  activeAnchorBlockId: string | null;
+  selectedBlockIds: readonly string[];
+  hoverHitBlockId: string | null;
+  blocks: ReadonlyArray<{ id: string }>;
+}): { blockId: string | null; source: 'anchor' | 'selected' | 'hover' | null } {
+  const { activeAnchorBlockId, selectedBlockIds, hoverHitBlockId, blocks } = params;
+  if (blocks.length === 0) {
+    return { blockId: null, source: null };
+  }
+  const existingIds = new Set(blocks.map((b) => b.id));
+
+  if (activeAnchorBlockId && existingIds.has(activeAnchorBlockId)) {
+    return { blockId: activeAnchorBlockId, source: 'anchor' };
+  }
+
+  for (let i = selectedBlockIds.length - 1; i >= 0; i--) {
+    const selId = selectedBlockIds[i];
+    if (existingIds.has(selId)) {
+      return { blockId: selId, source: 'selected' };
+    }
+  }
+
+  if (hoverHitBlockId && existingIds.has(hoverHitBlockId)) {
+    return { blockId: hoverHitBlockId, source: 'hover' };
+  }
+
+  return { blockId: null, source: null };
+}
+

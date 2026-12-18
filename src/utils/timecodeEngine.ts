@@ -1351,8 +1351,8 @@ export function evaluateActiveTimelineStateAtTime(
         touchedActiveGroups = true;
         continue;
       }
-      if (k === 'dmxGroups' && typeof v === 'object' && v !== null) {
-        nextDmxGroups = { ...nextDmxGroups, ...v };
+      if (k === 'dmxGroups' && typeof v === 'object' && v !== null && !Array.isArray(v)) {
+        nextDmxGroups = { ...nextDmxGroups, ...(v as Record<string, boolean>) };
         touchedDmxGroups = true;
         continue;
       }

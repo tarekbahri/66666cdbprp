@@ -592,7 +592,7 @@ export function StudioWorkspaceApp({
   // Keep screen awake during active sessions (critical for mobile Stage Display & Controller)
   useWakeLock(true);
 
-  // Dual-Screen PeerJS remote sync state
+  // Dual-Screen remote sync state (PeerJS WebRTC online link)
   const [dualRole, setDualRole] = useState<DualScreenRole>('none');
   const [dualStatus, setDualStatus] = useState<DualConnectionStatus>('idle');
   const [dualRoomCode, setDualRoomCode] = useState<string>('');
@@ -4876,6 +4876,8 @@ export function StudioWorkspaceApp({
         <main className="fixed inset-0 h-dvh w-screen overflow-hidden bg-slate-100 text-slate-900">
           <LiveConsoleDeck
             consoleState={consoleState}
+            blocks={blocks}
+            onBatchUpdateBlockCalibrations={handleBatchUpdateBlockCalibrations}
             onChangeConsole={handleChangeConsole}
             onLiveChangeConsole={handleLiveConsoleChange}
             onTogglePower={handleTogglePower}

@@ -74,6 +74,7 @@ export const DualScreenModal: React.FC<DualScreenModalProps> = ({
 
           {error && (
             <div
+              role="alert"
               className={`p-2.5 rounded-xl border text-xs ${
                 status === 'connecting'
                   ? 'bg-amber-50 border-amber-200 text-amber-800'
@@ -100,14 +101,13 @@ export const DualScreenModal: React.FC<DualScreenModalProps> = ({
 
               <button
                 type="button"
+                data-testid="dual-start-display-btn"
                 onClick={onStartDisplay}
                 disabled={isBusy}
                 className="w-full py-2.5 px-3 rounded-xl bg-sky-600 hover:bg-sky-500 disabled:opacity-50 text-white text-xs font-bold flex items-center justify-center gap-1.5 cursor-pointer transition-colors"
               >
                 <Radio className="w-3.5 h-3.5" />
-                <span>
-                  {status === 'initializing' ? '...' : t.dualStartDisplay}
-                </span>
+                <span>{status === 'initializing' ? '...' : t.dualStartDisplay}</span>
               </button>
             </div>
 
@@ -141,6 +141,7 @@ export const DualScreenModal: React.FC<DualScreenModalProps> = ({
                 />
                 <button
                   type="submit"
+                  data-testid="dual-connect-btn"
                   disabled={inputCode.length !== 4 || isBusy}
                   className="w-full py-2.5 px-3 rounded-xl bg-amber-500 hover:bg-amber-400 disabled:opacity-45 text-white text-xs font-bold flex items-center justify-center gap-1.5 cursor-pointer transition-colors"
                 >

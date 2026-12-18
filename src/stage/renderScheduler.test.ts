@@ -4,6 +4,7 @@ import {
   createAdaptiveQualityState,
   detectDevicePerformanceProfile,
   shouldKeepLoopAwake,
+  shouldSkipFrameForTargetFps,
   stepAdaptiveQualityState,
   type RenderDemandState,
 } from './renderScheduler.ts';
@@ -45,9 +46,14 @@ test('detectDevicePerformanceProfile classifies Huawei Y9 2019 (Mali-G51) as low
   assert.equal(profile.enableRoomEnv, false);
   assert.equal(profile.reducedPointLights, true);
   assert.equal(profile.maxAnisotropy, 1);
+  assert.equal(profile.targetFps, 30);
+  assert.equal(profile.idleWakeIntervalMs, 1200);
+  assert.equal(profile.crowdDensityRatio, 0.42);
+  assert.equal(profile.useFloorDetailMaps, false);
+  assert.equal(profile.thumbnailBatchSize, 2);
 });
 
-test('detectDevicePerformanceProfile caps iPhone fullscreen mobile DPR and half-res bloom', () => {
+test('detectDevicePerformanceProfile keeps iPhone cool without multi-pass bloom or PMREM', () => {
   const profile = detectDevicePerformanceProfile({
     userAgent: 'Mozilla/5.0 (iPhone; CPU iPhone OS 17_4 like Mac OS X) AppleWebKit/605.1.15 Mobile/15E148 Safari/604.1',
     maxTouchPoints: 5,
@@ -61,11 +67,16 @@ test('detectDevicePerformanceProfile caps iPhone fullscreen mobile DPR and half-
 
   assert.equal(profile.tier, 'mobile');
   assert.equal(profile.isMobile, true);
-  assert.equal(profile.pixelRatio, 1.15);
-  assert.equal(profile.enableComposer, true);
-  assert.equal(profile.bloomResolutionScale, 0.5);
-  assert.equal(profile.enableRoomEnv, true);
+  assert.equal(profile.pixelRatio, 1);
+  assert.equal(profile.enableComposer, false);
+  assert.equal(profile.enableRoomEnv, false);
+  assert.equal(profile.reducedPointLights, true);
   assert.equal(profile.maxAnisotropy, 1);
+  assert.equal(profile.targetFps, 30);
+  assert.equal(profile.idleWakeIntervalMs, 900);
+  assert.equal(profile.crowdDensityRatio, 0.62);
+  assert.equal(profile.useFloorDetailMaps, false);
+  assert.equal(profile.thumbnailBatchSize, 2);
 });
 
 test('detectDevicePerformanceProfile preserves desktop quality and handles software WebGL', () => {
@@ -84,6 +95,9 @@ test('detectDevicePerformanceProfile preserves desktop quality and handles softw
   assert.equal(desktop.pixelRatio, 1.5);
   assert.equal(desktop.bloomResolutionScale, 1);
   assert.equal(desktop.maxAnisotropy, 4);
+  assert.equal(desktop.targetFps, 60);
+  assert.equal(desktop.crowdDensityRatio, 1);
+  assert.equal(desktop.useFloorDetailMaps, true);
 
   const software = detectDevicePerformanceProfile({
     userAgent: 'Mozilla/5.0 (X11; Linux x86_64) HeadlessChrome/124.0.0.0',
@@ -99,6 +113,15 @@ test('detectDevicePerformanceProfile preserves desktop quality and handles softw
   assert.equal(software.pixelRatio, 1);
   assert.equal(software.enableComposer, false);
   assert.equal(software.enableRoomEnv, true);
+});
+
+test('shouldSkipFrameForTargetFps paces mobile frame rates with jitter tolerance', () => {
+  assert.equal(shouldSkipFrameForTargetFps(8, 60), false);
+  assert.equal(shouldSkipFrameForTargetFps(16, 30), true);
+  assert.equal(shouldSkipFrameForTargetFps(32, 30), false);
+  assert.equal(shouldSkipFrameForTargetFps(12, 40), true);
+  assert.equal(shouldSkipFrameForTargetFps(24, 40), false);
+  assert.equal(shouldSkipFrameForTargetFps(0, 30), false);
 });
 
 test('shouldKeepLoopAwake sleeps when static in Builder/Blackout and wakes on activity', () => {
@@ -135,4 +158,5 @@ test('stepAdaptiveQualityState degrades DPR, bloom, and shadows under load and r
   assert.equal(state.bloomBypassed, false);
   assert.equal(state.dprDowngraded, false);
 });
+
 

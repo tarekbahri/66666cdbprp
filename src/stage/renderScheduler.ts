@@ -23,6 +23,11 @@ export interface DevicePerformanceProfile {
   reducedPointLights: boolean;
   maxAnisotropy: number;
   idleSleepDelayMs: number;
+  targetFps: number;
+  idleWakeIntervalMs: number;
+  crowdDensityRatio: number;
+  useFloorDetailMaps: boolean;
+  thumbnailBatchSize: number;
 }
 
 export interface RenderDemandState {
@@ -59,6 +64,11 @@ export function detectDevicePerformanceProfile(
       reducedPointLights: false,
       maxAnisotropy: 1,
       idleSleepDelayMs: 450,
+      targetFps: 30,
+      idleWakeIntervalMs: 320,
+      crowdDensityRatio: 1,
+      useFloorDetailMaps: true,
+      thumbnailBatchSize: 4,
     };
   }
 
@@ -86,24 +96,35 @@ export function detectDevicePerformanceProfile(
       enableRoomEnv: false,
       reducedPointLights: true,
       maxAnisotropy: 1,
-      idleSleepDelayMs: 450,
+      idleSleepDelayMs: 360,
+      targetFps: 30,
+      idleWakeIntervalMs: 1200,
+      crowdDensityRatio: 0.42,
+      useFloorDetailMaps: false,
+      thumbnailBatchSize: 2,
     };
   }
 
   const safeDpr = Math.max(1, Number.isFinite(input.devicePixelRatio) ? input.devicePixelRatio : 1);
 
   if (isMobile) {
+    // Keep all mobile devices cool & responsive (30fps avoids iPhone ProMotion 120Hz thermal runaway)
     return {
       tier: 'mobile',
       isSoftwareGl: false,
       isMobile: true,
-      pixelRatio: Math.min(safeDpr, 1.15),
-      enableComposer: true,
+      pixelRatio: 1,
+      enableComposer: false,
       bloomResolutionScale: 0.5,
-      enableRoomEnv: true,
-      reducedPointLights: false,
+      enableRoomEnv: false,
+      reducedPointLights: true,
       maxAnisotropy: 1,
-      idleSleepDelayMs: 550,
+      idleSleepDelayMs: 420,
+      targetFps: 30,
+      idleWakeIntervalMs: 900,
+      crowdDensityRatio: 0.62,
+      useFloorDetailMaps: false,
+      thumbnailBatchSize: 2,
     };
   }
 
@@ -118,7 +139,24 @@ export function detectDevicePerformanceProfile(
     reducedPointLights: false,
     maxAnisotropy: Math.min(4, Math.max(1, input.hwMaxAnisotropy || 1)),
     idleSleepDelayMs: 700,
+    targetFps: 60,
+    idleWakeIntervalMs: 240,
+    crowdDensityRatio: 1,
+    useFloorDetailMaps: true,
+    thumbnailBatchSize: 4,
   };
+}
+
+export function shouldSkipFrameForTargetFps(
+  elapsedSinceLastRenderMs: number,
+  targetFps: number
+): boolean {
+  if (!Number.isFinite(targetFps) || targetFps <= 0 || targetFps >= 60) {
+    return false;
+  }
+  const minIntervalMs = 1000 / targetFps;
+  // Allow 1.5ms jitter tolerance so vsync callbacks aren't accidentally double-skipped
+  return elapsedSinceLastRenderMs > 0 && elapsedSinceLastRenderMs < minIntervalMs - 1.5;
 }
 
 export function shouldKeepLoopAwake(state: RenderDemandState): boolean {

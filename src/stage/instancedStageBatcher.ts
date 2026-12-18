@@ -1219,7 +1219,15 @@ export interface InstancedStageBatcher {
   dispose: () => void;
 }
 
-export function createInstancedStageBatcher(scene: THREE.Scene): InstancedStageBatcher {
+export interface InstancedStageBatcherOptions {
+  crowdDensityRatio?: number;
+}
+
+export function createInstancedStageBatcher(
+  scene: THREE.Scene,
+  options?: InstancedStageBatcherOptions
+): InstancedStageBatcher {
+  const crowdDensityRatio = Math.max(0.25, Math.min(1, options?.crowdDensityRatio ?? 1));
   const staticGroup = new THREE.Group();
   staticGroup.name = 'instanced-static-stage-batches';
   scene.add(staticGroup);
@@ -1494,7 +1502,15 @@ export function createInstancedStageBatcher(scene: THREE.Scene): InstancedStageB
     const layout = generateArenaCrowdAndPitLayout(blocks);
     buildSecurityGuardMeshes(layout.securityGuards);
 
-    const people = layout.crowdPeople;
+    const allPeople = layout.crowdPeople;
+    const people =
+      crowdDensityRatio >= 0.99
+        ? allPeople
+        : allPeople.filter((_p, idx) => {
+            const prev = Math.floor(idx * crowdDensityRatio);
+            const next = Math.floor((idx + 1) * crowdDensityRatio);
+            return next > prev;
+          });
     activeCrowdCount = people.length;
     if (people.length === 0) return;
 

@@ -8,13 +8,13 @@ import {
   FlipVertical,
   GripHorizontal,
   Hash,
-  Lightbulb,
   Move,
   Pause,
   Play,
   Plus,
   RotateCcw,
   ShieldAlert,
+  SlidersHorizontal,
   Sparkles,
   Tv,
   Type,
@@ -42,9 +42,10 @@ import {
   type VoxelBlock,
 } from '../types/stage';
 import { resolveEffectiveCalibration } from '../stage/calibration';
+import { resolveDmxGroupDefs } from '../stage/dmxGroups';
 import { resolvePieceFxConfig } from '../stage/fxResolver';
+import { DmxGroupManagerModal } from './DmxGroupManagerModal';
 import {
-  FX_QUICK_GROUPS,
   beamThicknessToAngleDeg,
   clampFloatingWindowPosition,
   computeAlignmentPatchForBlocks,
@@ -86,34 +87,40 @@ const CATALOG_SHORT_LABEL_MAP = new Map<BlockType, string>(
   CATALOG_ITEMS.map((c) => [c.type, c.shortLabel])
 );
 
-const PIECE_LASER_MODES: Array<{ id: LaserPattern | 'inherit'; label: string }> = [
+const PRIMARY_LASER_MODES: Array<{ id: LaserPattern; label: string }> = [
   { id: 'single_beam', label: 'Laser Gun' },
   { id: 'sine_wave_sheet', label: 'Flatwave' },
   { id: 'fan', label: 'Flat Fan' },
   { id: 'liquid_sky', label: 'Liquid Sky' },
   { id: 'tunnel', label: '3D Tunnel' },
   { id: 'x_beams', label: 'X-Beams' },
+];
+
+const EXTRA_LASER_MODES: Array<{ id: LaserPattern | 'inherit'; label: string }> = [
   { id: 'double_helix', label: 'Helix' },
   { id: 'kaleidoscope', label: 'Kaleidoscope' },
   { id: 'sky_pillars', label: 'Sky Pillars' },
-  { id: 'blackout', label: 'Off / Blackout' },
+  { id: 'blackout', label: 'Blackout' },
   { id: 'inherit', label: 'Console' },
 ];
 
-const PIECE_LIGHT_MODES: Array<{ id: PieceLightMode; label: string }> = [
+const PRIMARY_LIGHT_MODES: Array<{ id: PieceLightMode; label: string }> = [
   { id: 'beam', label: 'Beam' },
   { id: 'wash', label: 'Wash' },
   { id: 'strobe', label: 'Strobe' },
   { id: 'blinder', label: 'Blinder' },
   { id: 'sweep', label: 'Sweep' },
   { id: 'circle', label: 'Circle' },
+];
+
+const EXTRA_LIGHT_MODES: Array<{ id: PieceLightMode; label: string }> = [
   { id: 'off', label: 'Off' },
   { id: 'inherit', label: 'Console' },
 ];
 
 const PIECE_PYRO_MODES: Array<{ id: PiecePyroMode; label: string }> = [
-  { id: 'active', label: 'Fire / Active' },
-  { id: 'pulse', label: 'Beat Pulse' },
+  { id: 'active', label: 'Fire' },
+  { id: 'pulse', label: 'Beat' },
   { id: 'off', label: 'Off' },
   { id: 'inherit', label: 'Console' },
 ];
@@ -124,17 +131,145 @@ const PIECE_COLOR_SWATCHES: Array<{ hex: string; label: string }> = [
   { hex: '#10ff70', label: 'Green' },
   { hex: '#a855f7', label: 'UV' },
   { hex: '#fbbf24', label: 'Gold' },
-  { hex: '#3b82f6', label: 'Blue' },
-  { hex: '#ec4899', label: 'Pink' },
   { hex: '#ffffff', label: 'White' },
 ];
 
 const ALIGNMENT_PRESETS: Array<{ id: RigAlignmentPreset; label: string; icon: string }> = [
   { id: 'parallel', label: 'Parallel', icon: '‖' },
   { id: 'fan_out', label: 'Fan Out', icon: '⋁' },
-  { id: 'cross_aim', label: 'Cross Aim', icon: '✕' },
+  { id: 'cross_aim', label: 'Cross', icon: '✕' },
   { id: 'center_focus', label: 'Center', icon: '◎' },
 ];
+
+function getCopy(lang: AppLanguage) {
+  if (lang === 'ar') {
+    return {
+      on: 'مشتغل',
+      off: 'مطفي',
+      reset: 'إعادة',
+      applyAll: (n: number) => `الكل (${n})`,
+      chop: 'تقطيع',
+      pattern: 'الشكل / الحركة',
+      morePatterns: 'أشكال أخرى',
+      mode: 'الوضع',
+      color: 'اللون',
+      auto: 'تلقائي',
+      intensity: 'القوة',
+      speed: 'السرعة',
+      spread: 'الانتشار',
+      altitude: 'الارتفاع',
+      testFire: 'تجربة النار الآن',
+      addFire: '+2 وتشغيل',
+      launchersReady: (n: number) => `${n} منصة جاهزة`,
+      pyroReady: 'جهاز مؤثرات نارية',
+      testBurst: 'تجربة البخّة',
+      atmosReady: 'مؤثر ضباب / تبريد',
+      uploadMedia: 'رفع فيديو MP4 أو صورة',
+      brightness: 'السطوع',
+      advanced: 'إعدادات متقدمة',
+      advancedHint: 'التوجيه، DMX، الأمان، والمزيد',
+      aim: 'التوجيه والزاوية',
+      resetAim: 'إعادة التوجيه',
+      mirror: 'مرآة L↔R',
+      dmxGroup: 'مجموعة DMX',
+      shellStyle: 'شكل القذيفة',
+      ledMapping: 'توزيع الشاشة',
+      unified: 'شاشة واحدة',
+      perPanel: 'لكل لوحة',
+      brandText: 'النص / اللوغو',
+      autoPatch: 'توزيع DMX',
+      safety: 'خط الأمان',
+      solidStop: 'منع الاختراق',
+      safetyHeight: 'ارتفاع الأمان',
+      symmetry: 'محاذاة متناظرة',
+      ivlSpread: 'انتشار IVL',
+    };
+  }
+  if (lang === 'fr') {
+    return {
+      on: 'ON',
+      off: 'OFF',
+      reset: 'Reset',
+      applyAll: (n: number) => `Tous (${n})`,
+      chop: 'Chop',
+      pattern: 'Motif',
+      morePatterns: 'Autres motifs',
+      mode: 'Mode',
+      color: 'Couleur',
+      auto: 'Auto',
+      intensity: 'Intensité',
+      speed: 'Vitesse',
+      spread: 'Ouverture',
+      altitude: 'Hauteur',
+      testFire: 'Tester le tir',
+      addFire: '+2 & Tir',
+      launchersReady: (n: number) => `${n} lanceurs prêts`,
+      pyroReady: 'Module Pyro',
+      testBurst: 'Tester jet',
+      atmosReady: 'Effet fumée / CO2',
+      uploadMedia: 'Importer MP4 / Image',
+      brightness: 'Luminosité',
+      advanced: 'Avancé',
+      advancedHint: 'Orientation, DMX, Sécurité',
+      aim: 'Orientation & Angle',
+      resetAim: 'Centrer',
+      mirror: 'Miroir L↔R',
+      dmxGroup: 'Groupe DMX',
+      shellStyle: 'Style fusée',
+      ledMapping: 'Mode écran',
+      unified: 'Mur unifié',
+      perPanel: 'Par dalle',
+      brandText: 'Texte / Logo',
+      autoPatch: 'Auto-Patch DMX',
+      safety: 'Sécurité Laser',
+      solidStop: 'Blocage solides',
+      safetyHeight: 'Hauteur sécurité',
+      symmetry: 'Alignement',
+      ivlSpread: 'Ouverture IVL',
+    };
+  }
+  return {
+    on: 'ON',
+    off: 'OFF',
+    reset: 'Reset',
+    applyAll: (n: number) => `All ${n}×`,
+    chop: 'Chop',
+    pattern: 'Pattern',
+    morePatterns: 'More Patterns',
+    mode: 'Mode',
+    color: 'Color',
+    auto: 'Auto',
+    intensity: 'Intensity',
+    speed: 'Speed',
+    spread: 'Spread',
+    altitude: 'Height',
+    testFire: 'Test Fire',
+    addFire: '+2 & Fire',
+    launchersReady: (n: number) => `${n} Launchers Ready`,
+    pyroReady: 'Stage Pyro Unit',
+    testBurst: 'Test Burst',
+    atmosReady: 'Cryo / Fog Unit',
+    uploadMedia: 'Upload MP4 / Image',
+    brightness: 'Brightness',
+    advanced: 'More / Advanced',
+    advancedHint: 'Aim, DMX, Safety & Rig',
+    aim: 'Aim & Beam Angle',
+    resetAim: 'Reset Aim',
+    mirror: 'Mirror L↔R',
+    dmxGroup: 'DMX Group',
+    shellStyle: 'Shell Style',
+    ledMapping: 'Screen Mapping',
+    unified: 'Unified Wall',
+    perPanel: 'Per Panel',
+    brandText: 'Logo / Text',
+    autoPatch: 'Auto-Patch DMX',
+    safety: 'Safety Horizon',
+    solidStop: 'Solid Stop',
+    safetyHeight: 'Safety Height',
+    symmetry: 'Rig Symmetry',
+    ivlSpread: 'IVL Spread',
+  };
+}
 
 interface RfxSliderProps {
   label: string;
@@ -199,14 +334,14 @@ const RfxSlider: React.FC<RfxSliderProps> = ({
   return (
     <div className="flex flex-col gap-1 select-none">
       <div className="flex items-center justify-between gap-2">
-        <span className="text-[10.5px] font-semibold text-slate-700 truncate">{label}</span>
+        <span className="text-[11px] font-semibold text-slate-700 truncate">{label}</span>
         <span
           className={`px-1.5 py-0.5 rounded border font-mono-tabular text-[10px] font-bold leading-none whitespace-nowrap ${styles.badge}`}
         >
           {badgeText}
         </span>
       </div>
-      <div className="relative h-6 rounded-lg bg-slate-100 border border-slate-200 shadow-inner overflow-hidden flex items-center px-1.5">
+      <div className="relative h-7 rounded-lg bg-slate-100 border border-slate-200 shadow-inner overflow-hidden flex items-center px-1.5">
         {bipolar && (
           <div
             aria-hidden="true"
@@ -221,7 +356,7 @@ const RfxSlider: React.FC<RfxSliderProps> = ({
         </div>
         <div
           aria-hidden="true"
-          className={`pointer-events-none absolute top-1/2 -translate-y-1/2 -translate-x-1/2 w-2.5 h-4 rounded-sm border-2 transition-[left] duration-75 ${styles.thumb}`}
+          className={`pointer-events-none absolute top-1/2 -translate-y-1/2 -translate-x-1/2 w-3 h-4.5 rounded-sm border-2 transition-[left] duration-75 ${styles.thumb}`}
           style={{ left: `calc(${pct}% * 0.92 + 4%)` }}
         />
         <input
@@ -265,19 +400,21 @@ export const RfxPieceWindow: React.FC<RfxPieceWindowProps> = ({
   onFireFireworks,
 }) => {
   const { language, t } = useI18n();
-  const isAr = language === 'ar';
+  const c = getCopy(language);
   const mediaInputRef = useRef<HTMLInputElement | null>(null);
   const windowRef = useRef<HTMLDivElement | null>(null);
 
-  const [rigGlobalOpen, setRigGlobalOpen] = useState(false);
+  const [advancedOpen, setAdvancedOpen] = useState(false);
+  const [dmxManagerOpen, setDmxManagerOpen] = useState(false);
+  const dmxGroupDefs = useMemo(() => resolveDmxGroupDefs(consoleState), [consoleState]);
   const [winPos, setWinPos] = useState<FloatingWindowPosition>(() => {
     const vw = typeof window !== 'undefined' ? window.innerWidth : 1280;
     const vh = typeof window !== 'undefined' ? window.innerHeight : 760;
     return clampFloatingWindowPosition({
-      x: Math.max(12, vw - 404),
-      y: 64,
-      width: Math.min(392, vw - 16),
-      height: Math.min(540, vh - 110),
+      x: Math.max(12, vw - 356),
+      y: 68,
+      width: Math.min(344, vw - 16),
+      height: Math.min(460, vh - 110),
       viewportWidth: vw,
       viewportHeight: vh,
     });
@@ -296,8 +433,8 @@ export const RfxPieceWindow: React.FC<RfxPieceWindowProps> = ({
       const vw = window.innerWidth;
       const vh = window.innerHeight;
       const rect = windowRef.current?.getBoundingClientRect();
-      const panelW = rect?.width || Math.min(392, vw - 16);
-      const panelH = rect?.height || Math.min(520, vh - 96);
+      const panelW = rect?.width || Math.min(344, vw - 16);
+      const panelH = rect?.height || Math.min(460, vh - 96);
       setWinPos((prev) =>
         clampFloatingWindowPosition({
           x: prev.x,
@@ -366,8 +503,8 @@ export const RfxPieceWindow: React.FC<RfxPieceWindowProps> = ({
     const drag = dragStateRef.current;
     if (!drag || drag.pointerId !== e.pointerId) return;
     const rect = windowRef.current?.getBoundingClientRect();
-    const panelW = rect?.width || Math.min(392, window.innerWidth - 16);
-    const panelH = rect?.height || Math.min(520, window.innerHeight - 96);
+    const panelW = rect?.width || Math.min(344, window.innerWidth - 16);
+    const panelH = rect?.height || Math.min(460, window.innerHeight - 96);
     setWinPos(
       clampFloatingWindowPosition({
         x: drag.startX + (e.clientX - drag.startClientX),
@@ -390,8 +527,8 @@ export const RfxPieceWindow: React.FC<RfxPieceWindowProps> = ({
     const vw = window.innerWidth;
     const vh = window.innerHeight;
     const rect = windowRef.current?.getBoundingClientRect();
-    const panelW = rect?.width || Math.min(392, vw - 16);
-    const panelH = rect?.height || Math.min(520, vh - 96);
+    const panelW = rect?.width || Math.min(344, vw - 16);
+    const panelH = rect?.height || Math.min(460, vh - 96);
     setWinPos(
       getCenteredFloatingPosition({
         width: panelW,
@@ -461,42 +598,35 @@ export const RfxPieceWindow: React.FC<RfxPieceWindowProps> = ({
         ref={windowRef}
         data-testid="rfx-piece-window"
         role="dialog"
-        aria-label={`RFX Controls — ${label}`}
-        style={{
-          transform: `translate3d(${winPos.x}px, ${winPos.y}px, 0)`,
-        }}
-        className="fixed top-0 left-0 z-40 w-[min(calc(100vw-16px),392px)] max-h-[min(78dvh,640px)] flex flex-col rounded-2xl bg-white/97 border border-slate-200 shadow-[0_24px_60px_rgba(15,23,42,0.34)] text-slate-900 overflow-hidden backdrop-blur-md"
+        aria-label={`FX Controls — ${label}`}
+        style={{ transform: `translate3d(${winPos.x}px, ${winPos.y}px, 0)` }}
+        className="fixed top-0 left-0 z-40 w-[min(calc(100vw-16px),344px)] max-h-[min(76dvh,580px)] flex flex-col rounded-2xl bg-white/97 border border-slate-200 shadow-[0_24px_60px_rgba(15,23,42,0.3)] text-slate-900 overflow-hidden backdrop-blur-md"
       >
-        {/* Draggable Window Title Bar */}
+        {/* Minimal Draggable Header */}
         <div
           onPointerDown={handleHeaderPointerDown}
           onPointerMove={handleHeaderPointerMove}
           onPointerUp={handleHeaderPointerUp}
           onPointerCancel={handleHeaderPointerUp}
-          className="flex items-center justify-between gap-2 px-3 py-2 bg-slate-50/95 border-b border-slate-200 cursor-grab active:cursor-grabbing select-none shrink-0"
+          className="flex items-center justify-between gap-2 px-3 py-2.5 bg-slate-50 border-b border-slate-200 cursor-grab active:cursor-grabbing select-none shrink-0"
         >
           <div className="flex items-center gap-2 min-w-0">
             <GripHorizontal className="w-4 h-4 text-slate-400 shrink-0" />
             <span className="px-1.5 py-0.5 rounded bg-violet-600 text-white text-[10px] font-display font-bold tracking-wide shrink-0">
-              RFX
+              FX
             </span>
-            <div className="flex flex-col min-w-0">
-              <span className="text-xs font-display font-bold text-slate-900 truncate">
-                {label}
-              </span>
-              <span className="text-[10px] font-mono-tabular text-slate-500 truncate">
-                {dmxAddr} · ({block.gx.toFixed(1)}, {block.gy.toFixed(1)}, {block.gz.toFixed(1)})
-              </span>
-            </div>
+            <span className="text-xs font-display font-bold text-slate-900 truncate">
+              {label}
+            </span>
           </div>
 
           <div className="flex items-center gap-1 shrink-0">
             <button
               type="button"
               onClick={handleCenterWindow}
-              title="Center RFX Window"
-              aria-label="Center RFX Window"
-              className="w-7 h-7 rounded-lg bg-white hover:bg-slate-100 border border-slate-200 text-slate-500 hover:text-slate-800 flex items-center justify-center cursor-pointer"
+              title="Center FX Window"
+              aria-label="Center FX Window"
+              className="w-7 h-7 rounded-lg bg-white hover:bg-slate-100 border border-slate-200 text-slate-500 flex items-center justify-center cursor-pointer"
             >
               <Crosshair className="w-3.5 h-3.5" />
             </button>
@@ -504,8 +634,7 @@ export const RfxPieceWindow: React.FC<RfxPieceWindowProps> = ({
               type="button"
               data-testid="rfx-close-btn"
               onClick={onClose}
-              aria-label="Close RFX Window"
-              title="Close RFX"
+              aria-label="Close FX Window"
               className="w-7 h-7 rounded-lg bg-white hover:bg-rose-50 border border-slate-200 hover:border-rose-300 text-slate-600 hover:text-rose-700 flex items-center justify-center cursor-pointer"
             >
               <X className="w-4 h-4" />
@@ -513,162 +642,97 @@ export const RfxPieceWindow: React.FC<RfxPieceWindowProps> = ({
           </div>
         </div>
 
-        {/* Scrollable Body */}
+        {/* Focused Simple Controls Body */}
         <div className="flex-1 min-h-0 overflow-y-auto console-scroll p-3 flex flex-col gap-3">
-          {/* Quick Scope & Power Strip */}
-          <div className="flex flex-wrap items-center justify-between gap-1.5 pb-2 border-b border-slate-100">
-            <div className="flex items-center gap-1.5">
+          {/* 1. Primary Action Row: Big ON/OFF + Chop (optional) + All Same + Reset */}
+          <div className="flex items-center gap-1.5">
+            <button
+              type="button"
+              onClick={() => onUpdateBlockFxConfig(block.id, { enabled: !pieceFx.enabled })}
+              aria-pressed={pieceFx.enabled}
+              className={`h-9 px-3.5 rounded-xl border text-xs font-bold cursor-pointer transition-colors flex-1 ${
+                pieceFx.enabled
+                  ? 'bg-emerald-600 border-emerald-700 text-white shadow-xs'
+                  : 'bg-rose-50 border-rose-300 text-rose-700'
+              }`}
+            >
+              {pieceFx.enabled ? c.on : c.off}
+            </button>
+
+            {(isLaser || isLight) && (
               <button
                 type="button"
-                onClick={() =>
-                  onUpdateBlockFxConfig(block.id, { enabled: !pieceFx.enabled })
-                }
-                aria-pressed={pieceFx.enabled}
-                className={`h-7 px-2.5 rounded-lg border text-[11px] font-bold cursor-pointer transition-colors ${
-                  pieceFx.enabled
-                    ? 'bg-emerald-600 border-emerald-700 text-white'
-                    : 'bg-rose-50 border-rose-300 text-rose-700'
-                }`}
-              >
-                {pieceFx.enabled ? 'Unit ON' : 'Unit OFF'}
-              </button>
-
-              {(isLaser || isLight) && (
-                <button
-                  type="button"
-                  onClick={() => onUpdateBlockFxConfig(block.id, { chop: !pieceFx.chop })}
-                  aria-pressed={pieceFx.chop}
-                  className={`h-7 px-2 rounded-lg border text-[11px] font-semibold cursor-pointer ${
-                    pieceFx.chop
-                      ? 'bg-amber-500 border-amber-600 text-slate-950 font-bold'
-                      : 'bg-slate-50 hover:bg-slate-100 border-slate-200 text-slate-700'
-                  }`}
-                >
-                  Chop
-                </button>
-              )}
-
-              <button
-                type="button"
-                onClick={() => onUpdateBlockFxConfig(block.id, undefined)}
-                title="Reset this unit's FX overrides back to global Console"
-                className="h-7 px-2 rounded-lg bg-slate-50 hover:bg-slate-100 border border-slate-200 text-[11px] font-semibold text-slate-600 flex items-center gap-1 cursor-pointer"
-              >
-                <RotateCcw className="w-3 h-3" />
-                <span>Reset</span>
-              </button>
-            </div>
-
-            <div className="flex items-center gap-1">
-              <button
-                type="button"
-                onClick={() => onChangeConsole({ mirrorRigEditing: !mirrorEnabled })}
-                aria-pressed={mirrorEnabled}
-                title="Mirror Pan/Tilt edits to opposite L/R twin"
-                className={`h-7 px-2 rounded-lg border text-[10.5px] font-semibold flex items-center gap-1 cursor-pointer ${
-                  mirrorEnabled
-                    ? 'bg-sky-600 border-sky-700 text-white'
+                onClick={() => onUpdateBlockFxConfig(block.id, { chop: !pieceFx.chop })}
+                aria-pressed={pieceFx.chop}
+                className={`h-9 px-3 rounded-xl border text-[11px] font-bold cursor-pointer ${
+                  pieceFx.chop
+                    ? 'bg-amber-500 border-amber-600 text-slate-950'
                     : 'bg-slate-50 hover:bg-slate-100 border-slate-200 text-slate-700'
                 }`}
               >
-                <FlipHorizontal className="w-3 h-3" />
-                <span>Mirror L↔R</span>
+                {c.chop}
               </button>
+            )}
 
-              {sameTypeCount > 1 && (
-                <button
-                  type="button"
-                  data-testid="rfx-apply-all-same-btn"
-                  onClick={() => onApplyRfxToSameType(block)}
-                  title={`Copy this unit's RFX settings to all ${sameTypeCount} ${label} units`}
-                  className="h-7 px-2 rounded-lg bg-violet-50 hover:bg-violet-100 border border-violet-300 text-[10.5px] font-bold text-violet-800 cursor-pointer whitespace-nowrap"
-                >
-                  All {sameTypeCount}×
-                </button>
-              )}
-            </div>
+            {sameTypeCount > 1 && (
+              <button
+                type="button"
+                data-testid="rfx-apply-all-same-btn"
+                onClick={() => onApplyRfxToSameType(block)}
+                className="h-9 px-2.5 rounded-xl bg-violet-50 hover:bg-violet-100 border border-violet-300 text-[11px] font-bold text-violet-800 cursor-pointer whitespace-nowrap"
+              >
+                {c.applyAll(sameTypeCount)}
+              </button>
+            )}
+
+            <button
+              type="button"
+              onClick={() => onUpdateBlockFxConfig(block.id, undefined)}
+              title={c.reset}
+              aria-label={c.reset}
+              className="h-9 w-9 rounded-xl bg-slate-50 hover:bg-slate-100 border border-slate-200 text-slate-600 flex items-center justify-center cursor-pointer shrink-0"
+            >
+              <RotateCcw className="w-3.5 h-3.5" />
+            </button>
           </div>
 
-          {/* 1. LASER CONTROLS */}
+          {/* 2. Essential Category Controls */}
           {isLaser && (
-            <div className="flex flex-col gap-2.5">
-              <div className="flex flex-col gap-1">
-                <span className="text-[10px] font-semibold uppercase tracking-wider text-slate-400">
-                  Laser Pattern
-                </span>
-                <div className="grid grid-cols-3 gap-1">
-                  {PIECE_LASER_MODES.map((m) => {
-                    const active =
-                      m.id === 'inherit'
-                        ? !rawFx.laserPattern
-                        : rawFx.laserPattern === m.id;
-                    return (
-                      <button
-                        key={m.id}
-                        type="button"
-                        onClick={() =>
-                          onUpdateBlockFxConfig(block.id, {
-                            laserPattern: m.id === 'inherit' ? undefined : m.id,
-                            ...(m.id !== 'inherit' && m.id !== 'blackout' ? { enabled: true } : {}),
-                          })
-                        }
-                        className={`px-1.5 py-1.5 rounded-lg border text-[10.5px] font-semibold cursor-pointer truncate transition-colors ${
-                          active
-                            ? 'bg-sky-600 border-sky-700 text-white shadow-sm'
-                            : 'bg-slate-50 hover:bg-slate-100 border-slate-200 text-slate-700'
-                        }`}
-                      >
-                        {m.label}
-                      </button>
-                    );
-                  })}
-                </div>
+            <div className="flex flex-col gap-1.5">
+              <span className="text-[10.5px] font-bold text-slate-500">{c.pattern}</span>
+              <div className="grid grid-cols-3 gap-1.5">
+                {PRIMARY_LASER_MODES.map((m) => {
+                  const active = rawFx.laserPattern === m.id;
+                  return (
+                    <button
+                      key={m.id}
+                      type="button"
+                      onClick={() =>
+                        onUpdateBlockFxConfig(block.id, {
+                          laserPattern: m.id,
+                          enabled: true,
+                        })
+                      }
+                      className={`h-8.5 px-2 rounded-xl border text-[11px] font-semibold cursor-pointer truncate transition-colors ${
+                        active
+                          ? 'bg-sky-600 border-sky-700 text-white shadow-xs'
+                          : 'bg-slate-50 hover:bg-slate-100 border-slate-200 text-slate-700'
+                      }`}
+                    >
+                      {m.label}
+                    </button>
+                  );
+                })}
               </div>
-
-              {block.type === 'ivl_photon' && (
-                <RfxSlider
-                  label="IVL Curtain Spread"
-                  badgeText={`${Math.round((consoleState.ivlCurtainTilt ?? 0.15) * 100)}%`}
-                  ariaLabel="IVL Curtain Spread"
-                  value={consoleState.ivlCurtainTilt ?? 0.15}
-                  min={-1}
-                  max={1}
-                  step={0.02}
-                  bipolar
-                  accent="violet"
-                  onChange={(val) => onChangeConsole({ ivlCurtainTilt: val })}
-                />
-              )}
-
-              {block.type === 'kvant_logolas' && (
-                <div className="flex items-center gap-2 px-2 py-1.5 rounded-lg bg-slate-50 border border-slate-200">
-                  <Type className="w-3.5 h-3.5 text-sky-600 shrink-0" />
-                  <input
-                    type="text"
-                    maxLength={14}
-                    value={consoleState.logoLasText ?? 'BEYOND3D'}
-                    onChange={(e) => onChangeConsole({ logoLasText: e.target.value })}
-                    placeholder="DJ Logo Text"
-                    aria-label="Laser Logo Text"
-                    className="flex-1 bg-transparent text-xs font-display font-bold text-slate-900 outline-none"
-                  />
-                </div>
-              )}
             </div>
           )}
 
-          {/* 2. LIGHT / MOVER / BLINDER CONTROLS */}
           {isLight && (
-            <div className="flex flex-col gap-1">
-              <span className="text-[10px] font-semibold uppercase tracking-wider text-slate-400">
-                Light Effect Mode
-              </span>
-              <div className="grid grid-cols-4 gap-1">
-                {PIECE_LIGHT_MODES.map((m) => {
-                  const active =
-                    m.id === 'inherit'
-                      ? !rawFx.lightMode || rawFx.lightMode === 'inherit'
-                      : rawFx.lightMode === m.id;
+            <div className="flex flex-col gap-1.5">
+              <span className="text-[10.5px] font-bold text-slate-500">{c.mode}</span>
+              <div className="grid grid-cols-3 gap-1.5">
+                {PRIMARY_LIGHT_MODES.map((m) => {
+                  const active = rawFx.lightMode === m.id;
                   return (
                     <button
                       key={m.id}
@@ -676,10 +740,10 @@ export const RfxPieceWindow: React.FC<RfxPieceWindowProps> = ({
                       onClick={() =>
                         onUpdateBlockFxConfig(block.id, {
                           lightMode: m.id,
-                          ...(m.id !== 'inherit' && m.id !== 'off' ? { enabled: true } : {}),
+                          enabled: true,
                         })
                       }
-                      className={`px-1.5 py-1.5 rounded-lg border text-[10.5px] font-semibold cursor-pointer truncate transition-colors ${
+                      className={`h-8.5 px-2 rounded-xl border text-[11px] font-semibold cursor-pointer truncate transition-colors ${
                         active
                           ? 'bg-amber-500 border-amber-600 text-slate-950 font-bold'
                           : 'bg-slate-50 hover:bg-slate-100 border-slate-200 text-slate-700'
@@ -693,129 +757,31 @@ export const RfxPieceWindow: React.FC<RfxPieceWindowProps> = ({
             </div>
           )}
 
-          {/* 3. FIREWORKS & PYRO CONTROLS */}
           {isPyro && (
-            <div className="flex flex-col gap-2.5">
-              <div className="flex flex-wrap items-center justify-between gap-1.5 p-2 rounded-xl bg-amber-50/70 border border-amber-200">
-                <div className="flex items-center gap-1.5 text-[11px] font-semibold text-amber-950">
-                  <Flame className="w-3.5 h-3.5 text-amber-600 shrink-0" />
-                  <span>
-                    {mortarCount > 0 ? `${mortarCount} Launchers Ready` : 'Stage Pyro Unit'}
-                  </span>
-                </div>
-                <div className="flex items-center gap-1">
-                  <button
-                    type="button"
-                    data-testid="rfx-test-salvo-btn"
-                    onClick={onFireFireworks}
-                    className="h-7 px-2.5 rounded-lg bg-amber-500 hover:bg-amber-400 text-white text-[11px] font-bold flex items-center gap-1 cursor-pointer"
-                  >
-                    <Sparkles className="w-3 h-3" />
-                    <span>Test Salvo</span>
-                  </button>
-                  {mortarCount === 0 && (
-                    <button
-                      type="button"
-                      onClick={() => onAddBackstageMortars(true)}
-                      className="h-7 px-2 rounded-lg bg-white hover:bg-amber-100 border border-amber-300 text-amber-900 text-[10.5px] font-bold flex items-center gap-1 cursor-pointer"
-                    >
-                      <Plus className="w-3 h-3" />
-                      <span>+2 & Fire</span>
-                    </button>
-                  )}
-                </div>
-              </div>
-
-              <div className="flex flex-col gap-1">
-                <span className="text-[10px] font-semibold uppercase tracking-wider text-slate-400">
-                  Pyro Mode
-                </span>
-                <div className="grid grid-cols-4 gap-1">
-                  {PIECE_PYRO_MODES.map((m) => {
-                    const active =
-                      m.id === 'inherit'
-                        ? !rawFx.pyroMode || rawFx.pyroMode === 'inherit'
-                        : rawFx.pyroMode === m.id;
-                    return (
-                      <button
-                        key={m.id}
-                        type="button"
-                        onClick={() =>
-                          onUpdateBlockFxConfig(block.id, {
-                            pyroMode: m.id,
-                            ...(m.id !== 'inherit' && m.id !== 'off' ? { enabled: true } : {}),
-                          })
-                        }
-                        className={`px-1.5 py-1.5 rounded-lg border text-[10.5px] font-semibold cursor-pointer truncate ${
-                          active
-                            ? 'bg-rose-600 border-rose-700 text-white'
-                            : 'bg-slate-50 hover:bg-slate-100 border-slate-200 text-slate-700'
-                        }`}
-                      >
-                        {m.label}
-                      </button>
-                    );
-                  })}
-                </div>
-              </div>
-
-              <div className="flex flex-col gap-1">
-                <span className="text-[10px] font-semibold uppercase tracking-wider text-slate-400">
-                  Aerial Shell Style
-                </span>
-                <div className="grid grid-cols-3 gap-1">
-                  {FIREWORK_STYLE_OPTIONS.map((opt) => {
-                    const active = (consoleState.fireworkStyle ?? 'auto') === opt.id;
-                    return (
-                      <button
-                        key={opt.id}
-                        type="button"
-                        onClick={() =>
-                          onChangeConsole({ fireworkStyle: opt.id as FireworkStyleId })
-                        }
-                        className={`px-1.5 py-1 rounded-lg border text-[10px] font-semibold cursor-pointer truncate ${
-                          active
-                            ? 'bg-amber-500 border-amber-600 text-white font-bold'
-                            : 'bg-slate-50 hover:bg-slate-100 border-slate-200 text-slate-700'
-                        }`}
-                      >
-                        {opt.label}
-                      </button>
-                    );
-                  })}
-                </div>
-              </div>
-
-              <RfxSlider
-                label="Burst Altitude"
-                badgeText={`${Math.round((consoleState.fireworkAltitude ?? 1) * 100)}%`}
-                ariaLabel="Firework Burst Altitude"
-                value={consoleState.fireworkAltitude ?? 1}
-                min={0.65}
-                max={1.5}
-                step={0.05}
-                accent="amber"
-                onChange={(val) => onChangeConsole({ fireworkAltitude: val })}
-              />
-            </div>
-          )}
-
-          {/* 4. ATMOSPHERIC / CRYO / FOG / CONFETTI CONTROLS */}
-          {isAtmos && (
             <div className="flex flex-col gap-2">
-              <div className="flex items-center justify-between gap-2 p-2 rounded-xl bg-sky-50/70 border border-sky-200">
-                <span className="text-[11px] font-semibold text-sky-950">
-                  Atmospheric Effect Preview
-                </span>
+              <div className="flex items-center gap-1.5">
                 <button
                   type="button"
-                  onClick={handleTriggerAtmosBurst}
-                  className="h-7 px-2.5 rounded-lg bg-sky-600 hover:bg-sky-500 text-white text-[11px] font-bold cursor-pointer"
+                  data-testid="rfx-test-salvo-btn"
+                  onClick={onFireFireworks}
+                  className="flex-1 h-9.5 px-3 rounded-xl bg-amber-500 hover:bg-amber-400 text-white text-xs font-bold flex items-center justify-center gap-1.5 cursor-pointer shadow-xs"
                 >
-                  Trigger Test Burst
+                  <Sparkles className="w-3.5 h-3.5" />
+                  <span>{c.testFire}</span>
                 </button>
+                {mortarCount === 0 && (
+                  <button
+                    type="button"
+                    onClick={() => onAddBackstageMortars(true)}
+                    className="h-9.5 px-2.5 rounded-xl bg-amber-50 hover:bg-amber-100 border border-amber-300 text-amber-900 text-[11px] font-bold flex items-center gap-1 cursor-pointer whitespace-nowrap"
+                  >
+                    <Plus className="w-3.5 h-3.5" />
+                    <span>{c.addFire}</span>
+                  </button>
+                )}
               </div>
-              <div className="grid grid-cols-4 gap-1">
+
+              <div className="grid grid-cols-4 gap-1.5">
                 {PIECE_PYRO_MODES.map((m) => {
                   const active =
                     m.id === 'inherit'
@@ -831,7 +797,59 @@ export const RfxPieceWindow: React.FC<RfxPieceWindowProps> = ({
                           ...(m.id !== 'inherit' && m.id !== 'off' ? { enabled: true } : {}),
                         })
                       }
-                      className={`px-1.5 py-1.5 rounded-lg border text-[10.5px] font-semibold cursor-pointer truncate ${
+                      className={`h-8 px-1.5 rounded-xl border text-[11px] font-semibold cursor-pointer truncate ${
+                        active
+                          ? 'bg-rose-600 border-rose-700 text-white'
+                          : 'bg-slate-50 hover:bg-slate-100 border-slate-200 text-slate-700'
+                      }`}
+                    >
+                      {m.label}
+                    </button>
+                  );
+                })}
+              </div>
+
+              <RfxSlider
+                label={c.altitude}
+                badgeText={`${Math.round((consoleState.fireworkAltitude ?? 1) * 100)}%`}
+                ariaLabel="Firework Burst Altitude"
+                value={consoleState.fireworkAltitude ?? 1}
+                min={0.65}
+                max={1.5}
+                step={0.05}
+                accent="amber"
+                onChange={(val) => onChangeConsole({ fireworkAltitude: val })}
+              />
+            </div>
+          )}
+
+          {isAtmos && (
+            <div className="flex flex-col gap-2">
+              <button
+                type="button"
+                onClick={handleTriggerAtmosBurst}
+                className="w-full h-9.5 px-3 rounded-xl bg-sky-600 hover:bg-sky-500 text-white text-xs font-bold flex items-center justify-center gap-1.5 cursor-pointer shadow-xs"
+              >
+                <Flame className="w-3.5 h-3.5" />
+                <span>{c.testBurst}</span>
+              </button>
+              <div className="grid grid-cols-4 gap-1.5">
+                {PIECE_PYRO_MODES.map((m) => {
+                  const active =
+                    m.id === 'inherit'
+                      ? !rawFx.pyroMode || rawFx.pyroMode === 'inherit'
+                      : rawFx.pyroMode === m.id;
+                  return (
+                    <button
+                      key={m.id}
+                      type="button"
+                      onClick={() =>
+                        onUpdateBlockFxConfig(block.id, {
+                          pyroMode: m.id,
+                          ...(m.id !== 'inherit' && m.id !== 'off' ? { enabled: true } : {}),
+                        })
+                      }
+                      className={`h-8 px-1.5 rounded-xl border text-[11px] font-semibold cursor-pointer truncate ${
                         active
                           ? 'bg-sky-600 border-sky-700 text-white'
                           : 'bg-slate-50 hover:bg-slate-100 border-slate-200 text-slate-700'
@@ -845,38 +863,35 @@ export const RfxPieceWindow: React.FC<RfxPieceWindowProps> = ({
             </div>
           )}
 
-          {/* 5. LED VIDEO WALL CONTROLS */}
           {isLedWall && (
             <div className="flex flex-col gap-2.5">
-              <div className="flex items-center justify-between gap-2">
+              <div className="flex items-center gap-1.5">
                 <button
                   type="button"
                   onClick={() => mediaInputRef.current?.click()}
-                  className="flex-1 h-8 px-2.5 rounded-lg bg-sky-600 hover:bg-sky-500 text-white text-[11px] font-bold flex items-center justify-center gap-1.5 cursor-pointer"
+                  className="flex-1 h-9.5 px-3 rounded-xl bg-sky-600 hover:bg-sky-500 text-white text-xs font-bold flex items-center justify-center gap-1.5 cursor-pointer"
                 >
                   <Upload className="w-3.5 h-3.5" />
-                  <span>{isAr ? 'رفع فيديو MP4 / صورة' : 'Upload MP4 / Image'}</span>
+                  <span>{c.uploadMedia}</span>
                 </button>
                 {ledMediaState.kind !== 'none' && (
                   <>
                     <button
                       type="button"
-                      onClick={() =>
-                        onChangeLedConfig({ videoPlaying: !isVideoPlaying })
-                      }
+                      onClick={() => onChangeLedConfig({ videoPlaying: !isVideoPlaying })}
                       aria-label={isVideoPlaying ? 'Pause LED video' : 'Play LED video'}
-                      className="w-8 h-8 rounded-lg bg-slate-100 hover:bg-slate-200 border border-slate-200 text-slate-800 flex items-center justify-center cursor-pointer"
+                      className="w-9.5 h-9.5 rounded-xl bg-slate-100 hover:bg-slate-200 border border-slate-200 text-slate-800 flex items-center justify-center cursor-pointer"
                     >
-                      {isVideoPlaying ? <Pause className="w-3.5 h-3.5" /> : <Play className="w-3.5 h-3.5" />}
+                      {isVideoPlaying ? <Pause className="w-4 h-4" /> : <Play className="w-4 h-4" />}
                     </button>
                     {onClearLedMedia && (
                       <button
                         type="button"
                         onClick={onClearLedMedia}
                         aria-label="Clear LED media"
-                        className="w-8 h-8 rounded-lg bg-rose-50 hover:bg-rose-100 border border-rose-200 text-rose-700 flex items-center justify-center cursor-pointer"
+                        className="w-9.5 h-9.5 rounded-xl bg-rose-50 hover:bg-rose-100 border border-rose-200 text-rose-700 flex items-center justify-center cursor-pointer"
                       >
-                        <X className="w-3.5 h-3.5" />
+                        <X className="w-4 h-4" />
                       </button>
                     )}
                   </>
@@ -884,7 +899,7 @@ export const RfxPieceWindow: React.FC<RfxPieceWindowProps> = ({
               </div>
 
               {ledMediaState.kind !== 'none' && (
-                <div className="px-2 py-1 rounded-lg bg-slate-50 border border-slate-200 flex items-center justify-between text-[10.5px] text-slate-600">
+                <div className="px-2.5 py-1.5 rounded-lg bg-slate-50 border border-slate-200 flex items-center justify-between text-[11px] text-slate-600">
                   <span className="truncate font-semibold text-slate-800">
                     {ledMediaState.name}
                   </span>
@@ -896,33 +911,8 @@ export const RfxPieceWindow: React.FC<RfxPieceWindowProps> = ({
                 </div>
               )}
 
-              <div className="grid grid-cols-2 gap-1.5">
-                <button
-                  type="button"
-                  onClick={() => onChangeLedConfig({ mappingMode: 'unified' })}
-                  className={`h-7 px-2 rounded-lg border text-[10.5px] font-semibold cursor-pointer ${
-                    isUnifiedWall
-                      ? 'bg-violet-600 border-violet-700 text-white'
-                      : 'bg-slate-50 hover:bg-slate-100 border-slate-200 text-slate-700'
-                  }`}
-                >
-                  Unified Wall
-                </button>
-                <button
-                  type="button"
-                  onClick={() => onChangeLedConfig({ mappingMode: 'per_panel' })}
-                  className={`h-7 px-2 rounded-lg border text-[10.5px] font-semibold cursor-pointer ${
-                    !isUnifiedWall
-                      ? 'bg-violet-600 border-violet-700 text-white'
-                      : 'bg-slate-50 hover:bg-slate-100 border-slate-200 text-slate-700'
-                  }`}
-                >
-                  Per Panel
-                </button>
-              </div>
-
               <RfxSlider
-                label="LED Brightness"
+                label={c.brightness}
                 badgeText={`${Math.round((consoleState.ledBrightness ?? 1) * 100)}%`}
                 ariaLabel="LED Screen Brightness"
                 value={consoleState.ledBrightness ?? 1}
@@ -932,30 +922,15 @@ export const RfxPieceWindow: React.FC<RfxPieceWindowProps> = ({
                 accent="cyan"
                 onChange={(val) => onChangeConsole({ ledBrightness: val })}
               />
-
-              <div className="flex items-center gap-2 px-2 py-1.5 rounded-lg bg-slate-50 border border-slate-200">
-                <Tv className="w-3.5 h-3.5 text-sky-600 shrink-0" />
-                <input
-                  type="text"
-                  maxLength={18}
-                  value={consoleState.logoLasText ?? 'BEYOND3D'}
-                  onChange={(e) => onChangeConsole({ logoLasText: e.target.value })}
-                  placeholder="DJ Brand on Screen"
-                  aria-label="DJ Brand Text on LED Screen"
-                  className="flex-1 bg-transparent text-xs font-semibold text-slate-900 outline-none"
-                />
-              </div>
             </div>
           )}
 
-          {/* COLOR + INTENSITY / SPEED / SPREAD (Non-LED units) */}
+          {/* 3. Color Row + 2 Essential Sliders (Intensity / Speed) */}
           {!isLedWall && (
             <div className="flex flex-col gap-2.5 pt-2 border-t border-slate-100">
               <div className="flex items-center justify-between gap-2">
-                <span className="text-[10px] font-semibold uppercase tracking-wider text-slate-400">
-                  Color Override
-                </span>
-                <div className="flex items-center gap-1">
+                <span className="text-[10.5px] font-bold text-slate-500">{c.color}</span>
+                <div className="flex items-center gap-1.5">
                   {PIECE_COLOR_SWATCHES.map((sw) => {
                     const active = rawFx.color?.toLowerCase() === sw.hex.toLowerCase();
                     return (
@@ -965,8 +940,8 @@ export const RfxPieceWindow: React.FC<RfxPieceWindowProps> = ({
                         onClick={() => onUpdateBlockFxConfig(block.id, { color: sw.hex })}
                         title={sw.label}
                         aria-label={`Color ${sw.label}`}
-                        className={`w-5 h-5 rounded-full border cursor-pointer transition-transform ${
-                          active ? 'scale-115 ring-2 ring-sky-500 border-white' : 'border-slate-300 hover:scale-105'
+                        className={`w-6 h-6 rounded-full border cursor-pointer transition-transform ${
+                          active ? 'scale-110 ring-2 ring-sky-500 border-white' : 'border-slate-300'
                         }`}
                         style={{ backgroundColor: sw.hex }}
                       />
@@ -977,23 +952,23 @@ export const RfxPieceWindow: React.FC<RfxPieceWindowProps> = ({
                     value={showColor}
                     onChange={(e) => onUpdateBlockFxConfig(block.id, { color: e.target.value })}
                     aria-label="Custom Unit Color"
-                    className="w-6 h-5 rounded border border-slate-300 cursor-pointer p-0 bg-transparent"
+                    className="w-6 h-6 rounded-md border border-slate-300 cursor-pointer p-0 bg-transparent"
                   />
                   {rawFx.color && (
                     <button
                       type="button"
                       onClick={() => onUpdateBlockFxConfig(block.id, { color: undefined })}
-                      className="text-[10px] font-semibold text-slate-500 hover:text-slate-900 px-1 cursor-pointer"
+                      className="text-[10.5px] font-bold text-slate-500 hover:text-slate-900 px-1 cursor-pointer"
                     >
-                      Auto
+                      {c.auto}
                     </button>
                   )}
                 </div>
               </div>
 
-              <div className="grid grid-cols-3 gap-2">
+              <div className="grid grid-cols-2 gap-2.5">
                 <RfxSlider
-                  label="Intensity"
+                  label={c.intensity}
                   badgeText={`${Math.round(pieceFx.intensityMul * 100)}%`}
                   ariaLabel="Unit Intensity"
                   value={pieceFx.intensityMul}
@@ -1004,7 +979,7 @@ export const RfxPieceWindow: React.FC<RfxPieceWindowProps> = ({
                   onChange={(val) => onUpdateBlockFxConfig(block.id, { intensityMul: val })}
                 />
                 <RfxSlider
-                  label="Speed"
+                  label={c.speed}
                   badgeText={`${Math.round(pieceFx.speedMul * 100)}%`}
                   ariaLabel="Unit Speed"
                   value={pieceFx.speedMul}
@@ -1014,243 +989,432 @@ export const RfxPieceWindow: React.FC<RfxPieceWindowProps> = ({
                   accent="cyan"
                   onChange={(val) => onUpdateBlockFxConfig(block.id, { speedMul: val })}
                 />
-                <RfxSlider
-                  label="Spread"
-                  badgeText={`${Math.round(pieceFx.spreadMul * 100)}%`}
-                  ariaLabel="Unit Beam Spread"
-                  value={pieceFx.spreadMul}
-                  min={0.25}
-                  max={2.2}
-                  step={0.05}
-                  accent="violet"
-                  onChange={(val) => onUpdateBlockFxConfig(block.id, { spreadMul: val })}
-                />
               </div>
             </div>
           )}
 
-          {/* AIM & BEAM CALIBRATION (Lasers & Lights) */}
-          {(isLaser || isLight) && (
-            <div className="flex flex-col gap-2 pt-2 border-t border-slate-100">
-              <div className="flex items-center justify-between gap-2">
-                <span className="text-[10px] font-semibold uppercase tracking-wider text-slate-400 flex items-center gap-1">
-                  <Move className="w-3 h-3 text-sky-600" />
-                  <span>Aim & Beam Angle</span>
-                </span>
-                <button
-                  type="button"
-                  onClick={() =>
-                    onUpdateBlockCalibration(block.id, {
-                      panOffset: 0,
-                      tiltOffset: 0,
-                      beamThickness: 1,
-                      invertPan: false,
-                      invertTilt: false,
-                    })
-                  }
-                  className="text-[10px] font-semibold text-sky-700 hover:underline cursor-pointer"
-                >
-                  Reset Aim
-                </button>
-              </div>
-
-              <div className="grid grid-cols-2 gap-2">
-                <RfxSlider
-                  label={t.panLabel}
-                  badgeText={`${panDeg > 0 ? '+' : ''}${panDeg}°`}
-                  ariaLabel={t.panLabel}
-                  value={cal.panOffset}
-                  min={-1.6}
-                  max={1.6}
-                  step={0.02}
-                  bipolar
-                  accent="cyan"
-                  onChange={(val) => onUpdateBlockCalibration(block.id, { panOffset: val })}
-                />
-                <RfxSlider
-                  label={t.tiltLabel}
-                  badgeText={`${tiltDeg > 0 ? '+' : ''}${tiltDeg}°`}
-                  ariaLabel={t.tiltLabel}
-                  value={cal.tiltOffset}
-                  min={-1.2}
-                  max={1.2}
-                  step={0.02}
-                  bipolar
-                  accent="amber"
-                  onChange={(val) => onUpdateBlockCalibration(block.id, { tiltOffset: val })}
-                />
-              </div>
-
-              <RfxSlider
-                label={t.beamAngleLabel}
-                badgeText={`${beamAngleDeg}°`}
-                ariaLabel={t.beamAngleLabel}
-                value={cal.beamThickness}
-                min={0.35}
-                max={2.4}
-                step={0.05}
-                accent="violet"
-                onChange={(val) => onUpdateBlockCalibration(block.id, { beamThickness: val })}
-              />
-
-              <div className="grid grid-cols-2 gap-1.5">
-                <button
-                  type="button"
-                  onClick={() =>
-                    onUpdateBlockCalibration(block.id, { invertPan: !cal.invertPan })
-                  }
-                  aria-pressed={cal.invertPan}
-                  className={`h-7 px-2 rounded-lg border text-[10.5px] font-semibold flex items-center justify-center gap-1 cursor-pointer ${
-                    cal.invertPan
-                      ? 'bg-sky-600 border-sky-700 text-white'
-                      : 'bg-slate-50 hover:bg-slate-100 border-slate-200 text-slate-700'
-                  }`}
-                >
-                  <FlipHorizontal className="w-3 h-3" />
-                  <span>{t.invertPan}</span>
-                </button>
-                <button
-                  type="button"
-                  onClick={() =>
-                    onUpdateBlockCalibration(block.id, { invertTilt: !cal.invertTilt })
-                  }
-                  aria-pressed={cal.invertTilt}
-                  className={`h-7 px-2 rounded-lg border text-[10.5px] font-semibold flex items-center justify-center gap-1 cursor-pointer ${
-                    cal.invertTilt
-                      ? 'bg-amber-500 border-amber-600 text-slate-950 font-bold'
-                      : 'bg-slate-50 hover:bg-slate-100 border-slate-200 text-slate-700'
-                  }`}
-                >
-                  <FlipVertical className="w-3 h-3" />
-                  <span>{t.invertTilt}</span>
-                </button>
-              </div>
-            </div>
-          )}
-
-          {/* DMX GROUP BUTTON ASSIGNMENT (All RFX pieces) */}
-          <div className="flex flex-col gap-1.5 pt-2 border-t border-slate-100">
-            <div className="flex items-center justify-between text-[10px] font-semibold uppercase tracking-wider text-slate-400">
-              <span>{t.dmxPatchLabel}</span>
-              <span className="font-mono-tabular text-sky-700">{dmxAddr}</span>
-            </div>
-            <div className="grid grid-cols-4 gap-1">
-              {FX_QUICK_GROUPS.map((grp) => {
-                const active = cal.dmxGroup === grp.id;
-                return (
-                  <button
-                    key={grp.id}
-                    type="button"
-                    onClick={() => onUpdateBlockCalibration(block.id, { dmxGroup: grp.id })}
-                    className={`h-7 px-1 rounded-lg border text-[10.5px] font-semibold flex items-center justify-center gap-1 cursor-pointer transition-colors ${
-                      active
-                        ? grp.activeClass
-                        : 'bg-slate-50 hover:bg-slate-100 border-slate-200 text-slate-700'
-                    }`}
-                  >
-                    <span className={`w-2 h-2 rounded-full shrink-0 ${grp.dotClass}`} />
-                    <span>Btn {grp.buttonNumber}</span>
-                  </button>
-                );
-              })}
-            </div>
-          </div>
-
-          {/* COLLAPSIBLE RIG GLOBAL TOOLS (Safety Horizon, Occlusion, Auto-Patch, Presets) */}
-          <div className="pt-2 border-t border-slate-100 flex flex-col gap-2">
+          {/* 4. Collapsible Advanced Drawer (Everything secondary tucked cleanly away!) */}
+          <div className="pt-1 border-t border-slate-100 flex flex-col gap-2">
             <button
               type="button"
-              onClick={() => setRigGlobalOpen((v) => !v)}
-              aria-expanded={rigGlobalOpen}
-              className="w-full h-7 px-2 rounded-lg bg-slate-50 hover:bg-slate-100 border border-slate-200 text-[11px] font-semibold text-slate-700 flex items-center justify-between cursor-pointer"
+              onClick={() => setAdvancedOpen((v) => !v)}
+              aria-expanded={advancedOpen}
+              className="w-full h-8 px-2.5 rounded-xl bg-slate-50 hover:bg-slate-100 border border-slate-200 text-[11px] font-bold text-slate-700 flex items-center justify-between cursor-pointer"
             >
-              <span className="flex items-center gap-1.5">
-                <Lightbulb className="w-3.5 h-3.5 text-violet-600" />
-                <span>Rig Global (DMX, Safety & Aim Presets)</span>
+              <span className="flex items-center gap-1.5 min-w-0 truncate">
+                <SlidersHorizontal className="w-3.5 h-3.5 text-violet-600 shrink-0" />
+                <span>{c.advanced}</span>
+                <span className="text-[10px] font-medium text-slate-400 truncate hidden sm:inline">
+                  · {c.advancedHint}
+                </span>
               </span>
-              {rigGlobalOpen ? (
-                <ChevronUp className="w-3.5 h-3.5" />
+              {advancedOpen ? (
+                <ChevronUp className="w-3.5 h-3.5 shrink-0" />
               ) : (
-                <ChevronDown className="w-3.5 h-3.5" />
+                <ChevronDown className="w-3.5 h-3.5 shrink-0" />
               )}
             </button>
 
-            {rigGlobalOpen && (
-              <div className="p-2 rounded-xl bg-slate-50 border border-slate-200 flex flex-col gap-2">
-                <div className="flex flex-wrap items-center gap-1.5">
-                  <button
-                    type="button"
-                    onClick={handleAutoPatch}
-                    className="h-7 px-2.5 rounded-lg bg-white hover:bg-sky-50 border border-slate-200 hover:border-sky-300 text-[10.5px] font-bold text-slate-800 flex items-center gap-1 cursor-pointer"
-                  >
-                    <Hash className="w-3 h-3 text-sky-600" />
-                    <span>Auto-Patch DMX</span>
-                  </button>
+            {advancedOpen && (
+              <div className="p-2.5 rounded-xl bg-slate-50 border border-slate-200 flex flex-col gap-3">
+                {/* Secondary Laser / Light modes */}
+                {isLaser && (
+                  <div className="flex flex-col gap-1.5">
+                    <span className="text-[10px] font-bold text-slate-500">{c.morePatterns}</span>
+                    <div className="grid grid-cols-3 gap-1">
+                      {EXTRA_LASER_MODES.map((m) => {
+                        const active =
+                          m.id === 'inherit'
+                            ? !rawFx.laserPattern
+                            : rawFx.laserPattern === m.id;
+                        return (
+                          <button
+                            key={m.id}
+                            type="button"
+                            onClick={() =>
+                              onUpdateBlockFxConfig(block.id, {
+                                laserPattern: m.id === 'inherit' ? undefined : m.id,
+                                ...(m.id !== 'inherit' && m.id !== 'blackout' ? { enabled: true } : {}),
+                              })
+                            }
+                            className={`h-7 px-1.5 rounded-lg border text-[10.5px] font-semibold cursor-pointer truncate ${
+                              active
+                                ? 'bg-sky-600 border-sky-700 text-white'
+                                : 'bg-white border-slate-200 text-slate-700'
+                            }`}
+                          >
+                            {m.label}
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
+                )}
 
-                  <button
-                    type="button"
-                    onClick={() =>
-                      onChangeConsole({ laserSafetyEnabled: !safetyEnabled })
-                    }
-                    aria-pressed={safetyEnabled}
-                    className={`h-7 px-2.5 rounded-lg border text-[10.5px] font-semibold flex items-center gap-1 cursor-pointer ${
-                      safetyEnabled
-                        ? 'bg-emerald-600 border-emerald-700 text-white'
-                        : 'bg-white border-slate-200 text-slate-700'
-                    }`}
-                  >
-                    <ShieldAlert className="w-3 h-3" />
-                    <span>Safety Horizon</span>
-                  </button>
-
-                  <button
-                    type="button"
-                    onClick={() =>
-                      onChangeConsole({
-                        laserOcclusion: consoleState.laserOcclusion === false,
-                      })
-                    }
-                    aria-pressed={consoleState.laserOcclusion !== false}
-                    className={`h-7 px-2.5 rounded-lg border text-[10.5px] font-semibold cursor-pointer ${
-                      consoleState.laserOcclusion !== false
-                        ? 'bg-violet-600 border-violet-700 text-white'
-                        : 'bg-white border-slate-200 text-slate-700'
-                    }`}
-                  >
-                    Solid Stop
-                  </button>
-                </div>
-
-                {safetyEnabled && (
+                {isLaser && block.type === 'ivl_photon' && (
                   <RfxSlider
-                    label="Safety Plane Height"
-                    badgeText={`${safetyHeight.toFixed(1)}m`}
-                    ariaLabel="Laser Safety Horizon Height"
-                    value={safetyHeight}
-                    min={0.5}
-                    max={5.0}
-                    step={0.1}
-                    accent="rose"
-                    onChange={(val) => onChangeConsole({ laserSafetyHeight: val })}
+                    label={c.ivlSpread}
+                    badgeText={`${Math.round((consoleState.ivlCurtainTilt ?? 0.15) * 100)}%`}
+                    ariaLabel="IVL Curtain Spread"
+                    value={consoleState.ivlCurtainTilt ?? 0.15}
+                    min={-1}
+                    max={1}
+                    step={0.02}
+                    bipolar
+                    accent="violet"
+                    onChange={(val) => onChangeConsole({ ivlCurtainTilt: val })}
                   />
                 )}
 
-                <div className="flex flex-col gap-1">
-                  <span className="text-[9.5px] font-semibold uppercase tracking-wider text-slate-400">
-                    Rig Symmetry Aim
-                  </span>
-                  <div className="grid grid-cols-4 gap-1">
-                    {ALIGNMENT_PRESETS.map((ap) => (
+                {(isLaser && block.type === 'kvant_logolas') || isLedWall ? (
+                  <div className="flex items-center gap-2 px-2.5 py-1.5 rounded-lg bg-white border border-slate-200">
+                    {isLedWall ? (
+                      <Tv className="w-3.5 h-3.5 text-sky-600 shrink-0" />
+                    ) : (
+                      <Type className="w-3.5 h-3.5 text-sky-600 shrink-0" />
+                    )}
+                    <input
+                      type="text"
+                      maxLength={isLedWall ? 18 : 14}
+                      value={consoleState.logoLasText ?? 'BEYOND3D'}
+                      onChange={(e) => onChangeConsole({ logoLasText: e.target.value })}
+                      placeholder={c.brandText}
+                      aria-label={c.brandText}
+                      className="flex-1 bg-transparent text-xs font-semibold text-slate-900 outline-none"
+                    />
+                  </div>
+                ) : null}
+
+                {isLight && (
+                  <div className="grid grid-cols-2 gap-1.5">
+                    {EXTRA_LIGHT_MODES.map((m) => {
+                      const active =
+                        m.id === 'inherit'
+                          ? !rawFx.lightMode || rawFx.lightMode === 'inherit'
+                          : rawFx.lightMode === m.id;
+                      return (
+                        <button
+                          key={m.id}
+                          type="button"
+                          onClick={() =>
+                            onUpdateBlockFxConfig(block.id, { lightMode: m.id })
+                          }
+                          className={`h-7 px-2 rounded-lg border text-[10.5px] font-semibold cursor-pointer ${
+                            active
+                              ? 'bg-amber-500 border-amber-600 text-slate-950 font-bold'
+                              : 'bg-white border-slate-200 text-slate-700'
+                          }`}
+                        >
+                          {m.label}
+                        </button>
+                      );
+                    })}
+                  </div>
+                )}
+
+                {isPyro && (
+                  <div className="flex flex-col gap-1">
+                    <span className="text-[10px] font-bold text-slate-500">{c.shellStyle}</span>
+                    <div className="grid grid-cols-3 gap-1">
+                      {FIREWORK_STYLE_OPTIONS.map((opt) => {
+                        const active = (consoleState.fireworkStyle ?? 'auto') === opt.id;
+                        return (
+                          <button
+                            key={opt.id}
+                            type="button"
+                            onClick={() =>
+                              onChangeConsole({ fireworkStyle: opt.id as FireworkStyleId })
+                            }
+                            className={`h-7 px-1.5 rounded-lg border text-[10px] font-semibold cursor-pointer truncate ${
+                              active
+                                ? 'bg-amber-500 border-amber-600 text-white font-bold'
+                                : 'bg-white border-slate-200 text-slate-700'
+                            }`}
+                          >
+                            {opt.label}
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
+                )}
+
+                {isLedWall && (
+                  <div className="flex flex-col gap-1">
+                    <span className="text-[10px] font-bold text-slate-500">{c.ledMapping}</span>
+                    <div className="grid grid-cols-2 gap-1.5">
                       <button
-                        key={ap.id}
                         type="button"
-                        onClick={() => handleApplyAlignment(ap.id)}
-                        className="h-7 px-1 rounded-lg bg-white hover:bg-sky-50 border border-slate-200 text-[10px] font-semibold text-slate-700 flex items-center justify-center gap-1 cursor-pointer"
+                        onClick={() => onChangeLedConfig({ mappingMode: 'unified' })}
+                        className={`h-7 px-2 rounded-lg border text-[10.5px] font-semibold cursor-pointer ${
+                          isUnifiedWall
+                            ? 'bg-violet-600 border-violet-700 text-white'
+                            : 'bg-white border-slate-200 text-slate-700'
+                        }`}
                       >
-                        <span>{ap.icon}</span>
-                        <span>{ap.label}</span>
+                        {c.unified}
                       </button>
-                    ))}
+                      <button
+                        type="button"
+                        onClick={() => onChangeLedConfig({ mappingMode: 'per_panel' })}
+                        className={`h-7 px-2 rounded-lg border text-[10.5px] font-semibold cursor-pointer ${
+                          !isUnifiedWall
+                            ? 'bg-violet-600 border-violet-700 text-white'
+                            : 'bg-white border-slate-200 text-slate-700'
+                        }`}
+                      >
+                        {c.perPanel}
+                      </button>
+                    </div>
+                  </div>
+                )}
+
+                {/* Spread Slider (Non-LED) */}
+                {!isLedWall && (
+                  <RfxSlider
+                    label={c.spread}
+                    badgeText={`${Math.round(pieceFx.spreadMul * 100)}%`}
+                    ariaLabel="Unit Beam Spread"
+                    value={pieceFx.spreadMul}
+                    min={0.25}
+                    max={2.2}
+                    step={0.05}
+                    accent="violet"
+                    onChange={(val) => onUpdateBlockFxConfig(block.id, { spreadMul: val })}
+                  />
+                )}
+
+                {/* Aim & Calibration (Lasers & Lights) */}
+                {(isLaser || isLight) && (
+                  <div className="flex flex-col gap-2 pt-2 border-t border-slate-200">
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="text-[10px] font-bold text-slate-500 flex items-center gap-1">
+                        <Move className="w-3 h-3 text-sky-600" />
+                        <span>{c.aim}</span>
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() =>
+                          onUpdateBlockCalibration(block.id, {
+                            panOffset: 0,
+                            tiltOffset: 0,
+                            beamThickness: 1,
+                            invertPan: false,
+                            invertTilt: false,
+                          })
+                        }
+                        className="text-[10px] font-semibold text-sky-700 hover:underline cursor-pointer"
+                      >
+                        {c.resetAim}
+                      </button>
+                    </div>
+
+                    <div className="grid grid-cols-2 gap-2">
+                      <RfxSlider
+                        label={t.panLabel}
+                        badgeText={`${panDeg > 0 ? '+' : ''}${panDeg}°`}
+                        ariaLabel={t.panLabel}
+                        value={cal.panOffset}
+                        min={-1.6}
+                        max={1.6}
+                        step={0.02}
+                        bipolar
+                        accent="cyan"
+                        onChange={(val) => onUpdateBlockCalibration(block.id, { panOffset: val })}
+                      />
+                      <RfxSlider
+                        label={t.tiltLabel}
+                        badgeText={`${tiltDeg > 0 ? '+' : ''}${tiltDeg}°`}
+                        ariaLabel={t.tiltLabel}
+                        value={cal.tiltOffset}
+                        min={-1.2}
+                        max={1.2}
+                        step={0.02}
+                        bipolar
+                        accent="amber"
+                        onChange={(val) => onUpdateBlockCalibration(block.id, { tiltOffset: val })}
+                      />
+                    </div>
+
+                    <RfxSlider
+                      label={t.beamAngleLabel}
+                      badgeText={`${beamAngleDeg}°`}
+                      ariaLabel={t.beamAngleLabel}
+                      value={cal.beamThickness}
+                      min={0.35}
+                      max={2.4}
+                      step={0.05}
+                      accent="violet"
+                      onChange={(val) => onUpdateBlockCalibration(block.id, { beamThickness: val })}
+                    />
+
+                    <div className="grid grid-cols-3 gap-1">
+                      <button
+                        type="button"
+                        onClick={() =>
+                          onUpdateBlockCalibration(block.id, { invertPan: !cal.invertPan })
+                        }
+                        aria-pressed={cal.invertPan}
+                        className={`h-7 px-1.5 rounded-lg border text-[10px] font-semibold flex items-center justify-center gap-1 cursor-pointer ${
+                          cal.invertPan
+                            ? 'bg-sky-600 border-sky-700 text-white'
+                            : 'bg-white border-slate-200 text-slate-700'
+                        }`}
+                      >
+                        <FlipHorizontal className="w-3 h-3" />
+                        <span>Pan</span>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() =>
+                          onUpdateBlockCalibration(block.id, { invertTilt: !cal.invertTilt })
+                        }
+                        aria-pressed={cal.invertTilt}
+                        className={`h-7 px-1.5 rounded-lg border text-[10px] font-semibold flex items-center justify-center gap-1 cursor-pointer ${
+                          cal.invertTilt
+                            ? 'bg-amber-500 border-amber-600 text-slate-950 font-bold'
+                            : 'bg-white border-slate-200 text-slate-700'
+                        }`}
+                      >
+                        <FlipVertical className="w-3 h-3" />
+                        <span>Tilt</span>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => onChangeConsole({ mirrorRigEditing: !mirrorEnabled })}
+                        aria-pressed={mirrorEnabled}
+                        className={`h-7 px-1.5 rounded-lg border text-[10px] font-semibold flex items-center justify-center gap-1 cursor-pointer ${
+                          mirrorEnabled
+                            ? 'bg-violet-600 border-violet-700 text-white'
+                            : 'bg-white border-slate-200 text-slate-700'
+                        }`}
+                      >
+                        <FlipHorizontal className="w-3 h-3" />
+                        <span>L↔R</span>
+                      </button>
+                    </div>
+                  </div>
+                )}
+
+                {/* DMX Group */}
+                <div className="flex flex-col gap-1.5 pt-2 border-t border-slate-200">
+                  <div className="flex items-center justify-between gap-2 text-[10px] font-bold text-slate-500">
+                    <span>{c.dmxGroup} ({dmxGroupDefs.length})</span>
+                    <div className="flex items-center gap-1.5">
+                      <span className="font-mono-tabular text-sky-700">{dmxAddr}</span>
+                      <button
+                        type="button"
+                        data-testid="rfx-manage-dmx-groups-btn"
+                        onClick={() => setDmxManagerOpen(true)}
+                        className="px-1.5 py-0.5 rounded bg-sky-50 hover:bg-sky-100 border border-sky-200 text-sky-700 text-[9.5px] font-bold cursor-pointer"
+                      >
+                        {language === 'ar' ? 'تعديل / إضافة' : 'Manage'}
+                      </button>
+                    </div>
+                  </div>
+                  <div className="flex flex-wrap gap-1">
+                    {dmxGroupDefs.map((grp) => {
+                      const active = cal.dmxGroup === grp.id;
+                      return (
+                        <button
+                          key={grp.id}
+                          type="button"
+                          onClick={() => onUpdateBlockCalibration(block.id, { dmxGroup: grp.id })}
+                          style={
+                            active
+                              ? { backgroundColor: grp.color, borderColor: grp.color }
+                              : undefined
+                          }
+                          className={`h-7 px-2 rounded-lg border text-[10.5px] font-semibold flex items-center justify-center gap-1 cursor-pointer ${
+                            active
+                              ? 'text-white shadow-xs'
+                              : 'bg-white border-slate-200 text-slate-700 hover:border-slate-300'
+                          }`}
+                        >
+                          <span
+                            className="w-2 h-2 rounded-full shrink-0"
+                            style={{ backgroundColor: active ? '#ffffff' : grp.color }}
+                          />
+                          <span className="truncate max-w-[92px]">{grp.label}</span>
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+
+                {/* Rig Global Tools */}
+                <div className="flex flex-col gap-1.5 pt-2 border-t border-slate-200">
+                  <div className="flex flex-wrap items-center gap-1">
+                    <button
+                      type="button"
+                      onClick={handleAutoPatch}
+                      className="h-7 px-2 rounded-lg bg-white hover:bg-sky-50 border border-slate-200 text-[10px] font-bold text-slate-800 flex items-center gap-1 cursor-pointer"
+                    >
+                      <Hash className="w-3 h-3 text-sky-600" />
+                      <span>{c.autoPatch}</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() =>
+                        onChangeConsole({ laserSafetyEnabled: !safetyEnabled })
+                      }
+                      aria-pressed={safetyEnabled}
+                      className={`h-7 px-2 rounded-lg border text-[10px] font-semibold flex items-center gap-1 cursor-pointer ${
+                        safetyEnabled
+                          ? 'bg-emerald-600 border-emerald-700 text-white'
+                          : 'bg-white border-slate-200 text-slate-700'
+                      }`}
+                    >
+                      <ShieldAlert className="w-3 h-3" />
+                      <span>{c.safety}</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() =>
+                        onChangeConsole({
+                          laserOcclusion: consoleState.laserOcclusion === false,
+                        })
+                      }
+                      aria-pressed={consoleState.laserOcclusion !== false}
+                      className={`h-7 px-2 rounded-lg border text-[10px] font-semibold cursor-pointer ${
+                        consoleState.laserOcclusion !== false
+                          ? 'bg-violet-600 border-violet-700 text-white'
+                          : 'bg-white border-slate-200 text-slate-700'
+                      }`}
+                    >
+                      {c.solidStop}
+                    </button>
+                  </div>
+
+                  {safetyEnabled && (
+                    <RfxSlider
+                      label={c.safetyHeight}
+                      badgeText={`${safetyHeight.toFixed(1)}m`}
+                      ariaLabel="Laser Safety Horizon Height"
+                      value={safetyHeight}
+                      min={0.5}
+                      max={5.0}
+                      step={0.1}
+                      accent="rose"
+                      onChange={(val) => onChangeConsole({ laserSafetyHeight: val })}
+                    />
+                  )}
+
+                  <div className="flex flex-col gap-1">
+                    <span className="text-[9.5px] font-bold text-slate-400">{c.symmetry}</span>
+                    <div className="grid grid-cols-4 gap-1">
+                      {ALIGNMENT_PRESETS.map((ap) => (
+                        <button
+                          key={ap.id}
+                          type="button"
+                          onClick={() => handleApplyAlignment(ap.id)}
+                          className="h-7 px-1 rounded-lg bg-white hover:bg-sky-50 border border-slate-200 text-[10px] font-semibold text-slate-700 flex items-center justify-center gap-0.5 cursor-pointer"
+                        >
+                          <span>{ap.icon}</span>
+                          <span>{ap.label}</span>
+                        </button>
+                      ))}
+                    </div>
                   </div>
                 </div>
               </div>
@@ -1258,6 +1422,15 @@ export const RfxPieceWindow: React.FC<RfxPieceWindowProps> = ({
           </div>
         </div>
       </div>
+      <DmxGroupManagerModal
+        open={dmxManagerOpen}
+        blocks={blocks}
+        consoleState={consoleState}
+        initialGroupId={cal.dmxGroup}
+        onClose={() => setDmxManagerOpen(false)}
+        onChangeConsole={onChangeConsole}
+        onBatchUpdateBlockCalibrations={onBatchUpdateBlockCalibrations}
+      />
     </>
   );
 };

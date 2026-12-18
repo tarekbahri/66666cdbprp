@@ -43,14 +43,52 @@ const queuedKeys = new Set<string>();
 let queueScheduled = false;
 let webglDisabled = false;
 
+const isMobileThumb =
+  typeof navigator !== 'undefined' &&
+  /Android|iPhone|iPad|iPod|Mobile/i.test(navigator.userAgent || '');
+
 interface OffscreenStudioContext {
   renderer: THREE.WebGLRenderer;
   scene: THREE.Scene;
   camera: THREE.PerspectiveCamera;
   glowTexture: THREE.Texture;
+  envRT: THREE.WebGLRenderTarget | null;
 }
 
 let studioCtx: OffscreenStudioContext | null = null;
+let idleDisposeTimer: ReturnType<typeof setTimeout> | null = null;
+
+function cancelIdleDispose() {
+  if (idleDisposeTimer !== null) {
+    clearTimeout(idleDisposeTimer);
+    idleDisposeTimer = null;
+  }
+}
+
+function disposeOffscreenStudio() {
+  cancelIdleDispose();
+  if (!studioCtx) return;
+  try {
+    studioCtx.envRT?.dispose();
+    studioCtx.glowTexture.dispose();
+    studioCtx.scene.environment = null;
+    studioCtx.renderer.dispose();
+  } catch {
+    // Ignore disposal errors
+  }
+  studioCtx = null;
+}
+
+function scheduleIdleDispose() {
+  cancelIdleDispose();
+  if (!studioCtx || queue.length > 0) return;
+  idleDisposeTimer = setTimeout(() => {
+    idleDisposeTimer = null;
+    if (queue.length === 0) {
+      disposeOffscreenStudio();
+    }
+  }, 1500);
+}
 
 const PREVIEW_AUDIO: AudioMetrics = {
   bass: 0.45,
@@ -134,7 +172,7 @@ function getOffscreenStudio(): OffscreenStudioContext | null {
   try {
     const renderer = new THREE.WebGLRenderer({
       alpha: false,
-      antialias: true,
+      antialias: !isMobileThumb,
       preserveDrawingBuffer: true,
       powerPreference: 'default',
     });
@@ -147,31 +185,34 @@ function getOffscreenStudio(): OffscreenStudioContext | null {
     const scene = new THREE.Scene();
     scene.background = new THREE.Color(STUDIO_CARD_BG_HEX);
 
-    try {
-      const pmrem = new THREE.PMREMGenerator(renderer);
-      const roomEnv = new RoomEnvironment();
-      const rt = pmrem.fromScene(roomEnv, 0.04);
-      scene.environment = rt.texture;
-      scene.environmentIntensity = 1.15;
-      roomEnv.dispose();
-      pmrem.dispose();
-    } catch {
-      // Ignore if PMREM float RT unavailable
+    let envRT: THREE.WebGLRenderTarget | null = null;
+    if (!isMobileThumb) {
+      try {
+        const pmrem = new THREE.PMREMGenerator(renderer);
+        const roomEnv = new RoomEnvironment();
+        envRT = pmrem.fromScene(roomEnv, 0.04);
+        scene.environment = envRT.texture;
+        scene.environmentIntensity = 1.15;
+        roomEnv.dispose();
+        pmrem.dispose();
+      } catch {
+        // Ignore if PMREM float RT unavailable
+      }
     }
 
-    const hemi = new THREE.HemisphereLight(0xffffff, 0x94a3b8, 1.45);
-    const key = new THREE.DirectionalLight(0xfffdf8, 2.0);
+    const hemi = new THREE.HemisphereLight(0xffffff, 0x94a3b8, isMobileThumb ? 1.85 : 1.45);
+    const key = new THREE.DirectionalLight(0xfffdf8, isMobileThumb ? 2.2 : 2.0);
     key.position.set(7, 11, 9);
-    const fill = new THREE.DirectionalLight(0xdbeafe, 0.95);
+    const fill = new THREE.DirectionalLight(0xdbeafe, isMobileThumb ? 1.15 : 0.95);
     fill.position.set(-7, 6, -5);
-    const rim = new THREE.DirectionalLight(0xffffff, 0.65);
+    const rim = new THREE.DirectionalLight(0xffffff, isMobileThumb ? 0.8 : 0.65);
     rim.position.set(0, 5, -9);
     scene.add(hemi, key, fill, rim);
 
     const camera = new THREE.PerspectiveCamera(34, THUMB_W / THUMB_H, 0.05, 140);
     const glowTexture = createGlowSpriteTexture();
 
-    studioCtx = { renderer, scene, camera, glowTexture };
+    studioCtx = { renderer, scene, camera, glowTexture, envRT };
     return studioCtx;
   } catch {
     webglDisabled = true;
@@ -295,9 +336,13 @@ function scheduleQueueDrain() {
 
   const drainBatch = () => {
     queueScheduled = false;
-    if (queue.length === 0) return;
+    if (queue.length === 0) {
+      scheduleIdleDispose();
+      return;
+    }
+    cancelIdleDispose();
 
-    const batchSize = 8;
+    const batchSize = isMobileThumb ? 2 : 4;
     for (let i = 0; i < batchSize && queue.length > 0; i++) {
       const req = queue.shift()!;
       queuedKeys.delete(req.key);
@@ -319,6 +364,8 @@ function scheduleQueueDrain() {
 
     if (queue.length > 0) {
       scheduleQueueDrain();
+    } else {
+      scheduleIdleDispose();
     }
   };
 

@@ -4,6 +4,8 @@ import {
   applyTrackpadCursorDelta,
   clampNormalizedCoord,
   computeTwoFingerCameraDelta,
+  findNewestAddedBlockId,
+  resolveRemoteControllerTargetBlockId,
 } from './remoteTrackpadMath';
 
 test('clamps normalized coordinates safely inside viewport bounds', () => {
@@ -71,3 +73,55 @@ test('supports two-finger orbit and pan modes cleanly', () => {
   assert.ok(pan.dPanY < 0);
   assert.equal(pan.dAzimuth, 0);
 });
+
+test('findNewestAddedBlockId returns latest inserted block id and ignores removals', () => {
+  const prev = [{ id: 'a' }, { id: 'b' }];
+  assert.equal(findNewestAddedBlockId(prev, [{ id: 'a' }, { id: 'b' }, { id: 'c' }]), 'c');
+  assert.equal(findNewestAddedBlockId(prev, [{ id: 'a' }]), null);
+  assert.equal(findNewestAddedBlockId(prev, []), null);
+});
+
+test('resolveRemoteControllerTargetBlockId prioritizes anchor > selected > hover and ignores deleted ids', () => {
+  const blocks = [{ id: 'a' }, { id: 'b' }, { id: 'c' }];
+
+  assert.deepEqual(
+    resolveRemoteControllerTargetBlockId({
+      activeAnchorBlockId: 'a',
+      selectedBlockIds: ['b'],
+      hoverHitBlockId: 'c',
+      blocks,
+    }),
+    { blockId: 'a', source: 'anchor' }
+  );
+
+  assert.deepEqual(
+    resolveRemoteControllerTargetBlockId({
+      activeAnchorBlockId: 'deleted',
+      selectedBlockIds: ['b'],
+      hoverHitBlockId: 'c',
+      blocks,
+    }),
+    { blockId: 'b', source: 'selected' }
+  );
+
+  assert.deepEqual(
+    resolveRemoteControllerTargetBlockId({
+      activeAnchorBlockId: null,
+      selectedBlockIds: [],
+      hoverHitBlockId: 'c',
+      blocks,
+    }),
+    { blockId: 'c', source: 'hover' }
+  );
+
+  assert.deepEqual(
+    resolveRemoteControllerTargetBlockId({
+      activeAnchorBlockId: 'deleted',
+      selectedBlockIds: ['gone'],
+      hoverHitBlockId: 'also-gone',
+      blocks,
+    }),
+    { blockId: null, source: null }
+  );
+});
+
